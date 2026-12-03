@@ -236,13 +236,18 @@ a.btn.wide{text-align:center;text-decoration:none;display:block}
 #viewer .vshare{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top));min-height:40px;padding:0 14px;border:0;border-radius:10px;background:#0e7490;color:#fff;font-weight:700;font-size:14px}
 .lrow.other span.qph{display:inline-flex}
 [data-daylist]{display:flex;flex-direction:column;gap:6px}
+/* 2.6 */
+.mk.started{border-color:#7c3aed;color:#7c3aed;font-size:9px}
+.shipimg{width:62px;height:62px;border-radius:12px;object-fit:cover;margin-left:auto;flex-shrink:0;border:2px solid rgba(255,255,255,.55);position:relative;z-index:1}
+label.shipph{margin:0;cursor:pointer}
+.shipset{display:flex;gap:8px;align-items:center;margin:8px 0}.shipset img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex-shrink:0}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.5";
+var APP_VER="2.6";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1088,7 +1093,10 @@ function dxShipHeader(dx,sh,label){
   var left=dxPara(dxText(label,{b:true,sz:8,color:"9FB3C8"}),{spacingAfter:30,spacingBefore:0})+
     dxPara(dxText(sh.name,{b:true,sz:18,color:"FFFFFF"}),{spacingAfter:0,spacingBefore:0})+
     (sh.yard?dxPara(dxText(enYard(sh.yard),{sz:8,color:"C7D2DE"}),{spacingBefore:20,spacingAfter:0}):"");
-  dx.body+='<w:tbl><w:tblPr><w:tblW w:w="9866" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="single" w:sz="24" w:color="'+sh.color.slice(1).toUpperCase()+'"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="9866"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9866" w:type="dxa"/><w:shd w:val="clear" w:fill="0B1F33"/><w:tcMar><w:top w:w="160" w:type="dxa"/><w:bottom w:w="160" w:type="dxa"/><w:left w:w="240" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tcMar></w:tcPr>'+left+'</w:tc></w:tr></w:tbl>'+dxPara("",{spacingAfter:60});
+  function cell(w,inner){return '<w:tc><w:tcPr><w:tcW w:w="'+w+'" w:type="dxa"/><w:shd w:val="clear" w:fill="0B1F33"/><w:tcMar><w:top w:w="160" w:type="dxa"/><w:bottom w:w="160" w:type="dxa"/><w:left w:w="240" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'+inner+'</w:tc>';}
+  var cols=sh.photo?[7866,2000]:[9866];
+  var cells=cell(cols[0],left)+(sh.photo?cell(cols[1],dxPara(dxImage(dx,sh.photo,2.4,2.4,{round:14000}),{jc:"right",spacingAfter:0,spacingBefore:0})):"");
+  dx.body+='<w:tbl><w:tblPr><w:tblW w:w="9866" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="single" w:sz="24" w:color="'+sh.color.slice(1).toUpperCase()+'"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr><w:tblGrid>'+cols.map(function(w){return '<w:gridCol w:w="'+w+'"/>';}).join("")+'</w:tblGrid><w:tr>'+cells+'</w:tr></w:tbl>'+dxPara("",{spacingAfter:60});
 }
 // Bir geminin günlük raporunu belgeye ekler. photos: {id:dataUrl}
 function dxShipReport(dx,sid,d,photos,opt,first){
@@ -1695,7 +1703,7 @@ function heroHTML(){
     jobs.forEach(function(j){var st=statusAt(j,today);if(st==="tamam")done++;else if(st==="devam"||st==="started")started++;else if(st==="bekleme")wait++;});
     var scope=jobs.length,pct=scope?Math.round(done/scope*100):0;
     var sub=yd?"Tersanede "+yd+". gün":sh.arr&&today<sh.arr?"Gelişe "+(dayNumber(sh.arr,today)-1)+" gün":sh.dep&&today>sh.dep?"Tersaneden çıktı":"Geliş tarihi girilmedi";
-    return '<div class="shipwrap" style="--c:'+sh.color+'"><a class="shipcard" style="--c:'+sh.color+'" href="#/list/'+s+'"><div class="ring" style="--p:'+pct+'"><span>'+pct+'<i>%</i></span></div><div><h2>'+esc(sh.name)+'</h2><p>'+esc(sub)+(sh.yard?" · "+esc(sh.yard):"")+'</p><div class="nums"><span><b>'+started+'</b> devam</span><span><b>'+wait+'</b> bekleyen</span><span><b>'+done+'</b> / '+scope+' biten</span></div></div></a><a class="shipph" href="#/ship/'+s+'">'+ic("cam")+' Gemi fotoğrafları ('+shipPhotos(s).length+')</a></div>';
+    return '<div class="shipwrap" style="--c:'+sh.color+'"><a class="shipcard" style="--c:'+sh.color+'" href="#/list/'+s+'"><div class="ring" style="--p:'+pct+'"><span>'+pct+'<i>%</i></span></div><div><h2>'+esc(sh.name)+'</h2><p>'+esc(sub)+(sh.yard?" · "+esc(sh.yard):"")+'</p><div class="nums"><span><b>'+started+'</b> devam</span><span><b>'+wait+'</b> bekleyen</span><span><b>'+done+'</b> / '+scope+' biten</span></div></div>'+(sh.photo?'<img class="shipimg" src="'+esc(sh.photo)+'" alt="">':"")+'</a>'+(sh.photo?"":'<label class="shipph">'+ic("img")+' Gemi fotoğrafı ekle'+shipPhotoInput(s)+'</label>')+'</div>';
   }).join("")+'</div>';
 }
 function calendarHTML(){
@@ -1739,7 +1747,7 @@ function dayPage(d){
       '<div class="row"><a class="btn" href="#/pick/'+s+'/'+d+'">'+ic("list")+' Listeden ekle</a><a class="btn" href="#/new/'+s+'/'+d+'">'+ic("plus")+' Yeni iş</a></div>'+
       (missed.length?'<button class="banner" data-a="add-missed" data-s="'+s+'" data-d="'+d+'">Planlanıp başlamamış '+missed.length+' iş var · bu güne al</button>':"")+
       '<div data-daylist="'+s+'">'+dayList(s,d)+'</div>'+
-      '<details class="card pad" data-key="pool-'+s+'"'+(pool.length?" open":"")+'><summary>'+ic("img")+' Gemi fotoğrafları, bu gün ('+pool.length+')</summary>'+
+      '<details class="card pad" data-key="pool-'+s+'"'+(pool.length?" open":"")+'><summary>'+ic("img")+' Fotoğraf havuzu ('+pool.length+')</summary>'+
         '<div class="row">'+fileButtons(s,"",d)+'</div>'+photoGrid(pool,"pool-"+s)+'</details>'+
       '<details class="card pad" data-key="notes-'+s+'"><summary>Günün ek notları'+(note.notes||note.planExtra?" •":"")+'</summary>'+
         '<label>Yarın için ek maddeler (İngilizce, her satır bir madde)<textarea rows="3" data-c="daynote" data-f="planExtra" data-s="'+s+'" data-d="'+d+'">'+esc(note.planExtra||"")+'</textarea></label>'+
@@ -1754,7 +1762,7 @@ CHG.daynote=function(el){setDayNote(el.dataset.s,el.dataset.d,el.dataset.f,el.va
 /* ---------- Fotoğraf ızgarası ---------- */
 function fileButtons(s,jid,d){
   var a=' data-c="addph" data-s="'+s+'" data-j="'+jid+'" data-d="'+d+'"';
-  return '<label class="btn">'+ic("cam")+' Çek<input type="file" accept="image/*" capture="environment" hidden'+a+'></label><label class="btn">'+ic("img")+' Galeriden<input type="file" accept="image/*" multiple hidden'+a+'></label>';
+  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*" multiple hidden'+a+'></label>';
 }
 function photoGrid(list,key){
   if(!list.length)return "";
@@ -1787,7 +1795,7 @@ ACT.movesel=function(el){
   var ids=el.dataset.ids.split(","),first=get("p:"+ids[0]);if(!first)return;
   var jobs=dayJobs(first.s,first.d);
   modal('<h3>Hangi işe taşınsın?</h3><div class="pick">'+jobs.map(function(j){return '<button class="btn wide left" data-m="'+j.id+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}).join("")+'</div>'+
-    (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<button class="btn wide" data-m="_pool">Gemi fotoğraflarına</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<button class="btn wide" data-m="_pool">Günün havuzuna</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool")setDayEntry(v,first.d,{on:true});
@@ -1848,7 +1856,7 @@ function jobPage(jid,d){
   var ph=photosOf(jid),today=ph.filter(function(p){return p.d===d;}),other=ph.filter(function(p){return p.d!==d;});
   var body='<div class="jobtop">'+shipChip(j.s)+'<small>%'+progressAt(j,d)+(j.proje?" · "+esc(j.proje):"")+(j.resp?" · "+esc(j.resp):"")+'</small></div>'+jobCard(j,d,true)+'<div class="card pad jobacts"><div class="row"><button class="btn" data-a="alldone" data-j="'+jid+'" data-d="'+d+'">Tümünü tamamla</button><a class="btn" href="#/flow/'+jid+'/'+d+'">Sürükleyerek düzenle</a></div>'+
     '<label class="check"><input type="checkbox" data-c="hold" data-j="'+jid+'" data-d="'+d+'"'+(hold&&hold.h?" checked":"")+'> İşin tamamını beklemeye al</label></div>'+
-    '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Gemi fotoğraflarından ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
+    '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
       (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
       '<textarea rows="3" lang="en" data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
@@ -1857,7 +1865,7 @@ function jobPage(jid,d){
       '<label>Süren sorun, İngilizce. Siz silene kadar her gün devam eder ve raporda Remarks bölümüne girer<textarea rows="2" lang="en" data-c="remark" data-j="'+jid+'" data-d="'+d+'">'+esc(remarkAt(jid,d))+'</textarea></label>'+
       '<label>Fotoğraf altı ek not (İngilizce)<textarea rows="2" lang="en" data-c="entry" data-f="xn" data-j="'+jid+'" data-d="'+d+'">'+esc(y.xn||"")+'</textarea></label>'+
       '<label>Günün notu, sadece sizin için<input data-c="entry" data-f="note" data-j="'+jid+'" data-d="'+d+'" value="'+esc(y.note||"")+'"></label>'+
-      '<label class="check"><input type="checkbox" data-c="skip" data-j="'+jid+'" data-d="'+d+'"'+(y.skip?" checked":"")+'> Bu günkü rapora alma</label></div>'+
+      '<label class="check"><input type="checkbox" data-c="skip" data-j="'+jid+'" data-d="'+d+'"'+(y.skip?" checked":"")+'> Bu işi bu günün Word raporuna koyma</label></div>'+
     '<div class="row"><a class="btn" href="#/edit/'+jid+'/'+d+'">İş bilgilerini ve aşamaları düzenle</a><button class="btn warn" data-a="deljob" data-j="'+jid+'" data-d="'+d+'">İşi sil</button></div>';
   return shell(body,"cal",backHead(VIEW.back||"#/day/"+d,j.loc||j.title,fmtLong(d)));
 }
@@ -1875,7 +1883,7 @@ CHG.skip=function(el){setDayEntry(el.dataset.j,el.dataset.d,{skip:el.checked});}
 ACT.auto=function(el){var o={};o[el.dataset.f]="";setDayEntry(el.dataset.j,el.dataset.d,o);render(true);};
 ACT.frompool=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,pool=poolOf(j.s,d),sel={};
-  modal('<h3>Gemi fotoğraflarından seçin</h3><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button></div>';}).join("")+'</div><button class="btn primary wide" data-m="ok">Seçilenleri ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+  modal('<h3>Havuzdan seçin</h3><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button></div>';}).join("")+'</div><button class="btn primary wide" data-m="ok">Seçilenleri ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
     ids.forEach(function(id){patch("p:"+id,{j:j.id});});if(ids.length)touchJobDay(j.id,d);saveNow();render(true);
   });
@@ -2016,7 +2024,8 @@ function setPage(){
   var ships=SHIPS.map(function(s){
     var sh=ship(s),has=!!get("s:"+s);
     function inp(f,label,type){return '<label>'+label+'<input type="'+(type||"text")+'" data-c="ship" data-s="'+s+'" data-f="'+f+'" value="'+esc(sh[f]||"")+'"></label>';}
-    return '<details class="card pad" data-key="ship-'+s+'" style="border-left:5px solid '+sh.color+'"><summary>'+(has?esc(sh.name):"İkinci gemiyi ekle")+'</summary>'+inp("name","Gemi adı")+inp("yard","Tersane")+'<div class="two">'+MS.map(function(m){return inp(m[0],m[1],"date");}).join("")+'</div>'+inp("color","Gemi rengi","color")+
+    return '<details class="card pad" data-key="ship-'+s+'" style="border-left:5px solid '+sh.color+'"><summary>'+(has?esc(sh.name):"İkinci gemiyi ekle")+'</summary>'+inp("name","Gemi adı")+inp("yard","Tersane")+
+      (has?'<div class="shipset">'+(sh.photo?'<img src="'+esc(sh.photo)+'" alt="Gemi fotoğrafı">':"")+'<label class="btn">'+ic("img")+(sh.photo?" Fotoğrafı değiştir":" Gemi fotoğrafı seç")+shipPhotoInput(s)+'</label>'+(sh.photo?'<button class="btn" data-a="shipphoto-del" data-s="'+s+'">Kaldır</button>':"")+'</div><p class="hint">Takvimde ve Word raporunun başlığında görünür.</p>':"")+'<div class="two">'+MS.map(function(m){return inp(m[0],m[1],"date");}).join("")+'</div>'+inp("color","Gemi rengi","color")+
       '<label class="btn wide">Excel iş listesi al (.xlsx)<input type="file" accept=".xlsx" hidden data-c="xlsx" data-s="'+s+'"></label><p class="hint">'+(index().bySid[s]||[]).length+' iş kayıtlı. Aynı dosyayı tekrar almak işleri çoğaltmaz; Excel\'deki bilgiler uygulamadaki düzenlemelerin yerine geçer.</p></details>';
   }).join("");
   var deleted=Object.keys(DB.r).filter(function(k){return k.indexOf("j:")===0&&DB.r[k].x;});
@@ -2088,14 +2097,13 @@ function render(keep){
   else if(r[0]==="list")root.innerHTML=listPage(r[1]);
   else if(r[0]==="pick")root.innerHTML=pickPage(r[1],r[2]);
   else if(r[0]==="search")root.innerHTML=searchPage();
-  else if(r[0]==="ship")root.innerHTML=shipPage(r[1]);
   else if(r[0]==="report")root.innerHTML=reportPage(r[1]||todayISO());
   else if(r[0]==="set")root.innerHTML=setPage();
   else root.innerHTML=calPage();
   Object.keys(open).forEach(function(k){var x=root.querySelector('details[data-key="'+k+'"]');if(x)x.open=open[k];});
   window.scrollTo(0,same&&keep?y:0);LAST_HASH=location.hash;
   // iş sayfasındaki geri oku gelinen listeye dönsün
-  if(!r[0]||/^(cal|day|search|list|pick|ship)$/.test(r[0]))VIEW.back=location.hash||"#/cal";
+  if(!r[0]||/^(cal|day|search|list|pick)$/.test(r[0]))VIEW.back=location.hash||"#/cal";
   paintThumbs();drvStatus();
 }
 window.addEventListener("hashchange",function(){closeModal();VIEW.pendingRender=false;render();});
@@ -2210,28 +2218,31 @@ function refreshDay(){
 
 /* ---------- Hızlı fotoğraf ---------- */
 function quickPhoto(j,d){
-  var a=' data-c="addph" data-s="'+j.s+'" data-j="'+j.id+'" data-d="'+d+'"';
-  return '<span class="qph"><label title="Fotoğraf çek">'+ic("cam")+'<input type="file" accept="image/*" capture="environment" hidden aria-label="Fotoğraf çek"'+a+'></label><label title="Galeriden ekle">'+ic("img")+'<input type="file" accept="image/*" multiple hidden aria-label="Galeriden ekle"'+a+'></label></span>';
+  return '<span class="qph"><label title="Galeriden fotoğraf ekle">'+ic("img")+'<input type="file" accept="image/*" multiple hidden aria-label="Galeriden fotoğraf ekle" data-c="addph" data-s="'+j.s+'" data-j="'+j.id+'" data-d="'+d+'"></label></span>';
 }
-// Kamera açıkken ekran yenilenirse seçilen fotoğraf kaybolmasın
+// Galeri açıkken ekran yenilenirse seçilen fotoğraf kaybolmasın
 document.addEventListener("click",function(e){
   var t=e.target;
   if(t.tagName==="INPUT"&&t.type==="file"&&t.getAttribute("data-c"))t.onchange=function(){if(!t.isConnected&&CHG[t.dataset.c])CHG[t.dataset.c](t);};
 },true);
 
-/* ---------- Gemi fotoğrafları (bir işe bağlı olmayanlar) ---------- */
-function shipPhotos(sid){
-  var out=[],pool=index().pool;
-  Object.keys(pool).forEach(function(k){if(k.indexOf(sid+"|")===0)out=out.concat(pool[k]);});
-  return out;
+/* ---------- Geminin kendi fotoğrafı: takvimde ve rapor başlığında ---------- */
+function squarePhoto(img){
+  var size=360,k=Math.max(size/img.width,size/img.height),w=img.width*k,h=img.height*k;
+  var cv=document.createElement("canvas");cv.width=cv.height=size;
+  var g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,size,size);g.drawImage(img,(size-w)/2,(size-h)/2,w,h);
+  return cv.toDataURL("image/jpeg",0.82);
 }
-function shipPage(sid){
-  if(activeShips().indexOf(sid)<0)return calPage();
-  var days=byDayDesc(shipPhotos(sid));
-  return shell('<div class="card pad"><p class="hint">Geminin genel fotoğrafları. Bir işe bağlı değildir, Word raporuna girmez. Fotoğraf seçip bir işe taşıyabilirsiniz.</p><div class="row">'+fileButtons(sid,"",todayISO())+'</div></div>'+
-    (days.length?days.map(function(x){return '<div class="card pad"><h3>'+fmtShort(x.d)+'</h3>'+photoGrid(x.list,"ship-"+x.d)+'</div>';}).join(""):'<p class="empty">Henüz fotoğraf yok.</p>'),
-    "cal",backHead("#/cal","Gemi fotoğrafları",ship(sid).name));
-}
+function shipPhotoInput(s){return '<input type="file" accept="image/*" hidden data-c="shipphoto" data-s="'+s+'">';}
+CHG.shipphoto=function(el){
+  var f=el.files&&el.files[0],s=el.dataset.s;el.value="";if(!f)return;
+  if(!get("s:"+s)){toast("Önce gemi adını yazın");return;}
+  loadImage(f).then(function(img){
+    patch("s:"+s,{photo:squarePhoto(img)});if(img.close)img.close();
+    saveNow();toast("Gemi fotoğrafı kaydedildi");render(true);
+  }).catch(function(){toast("Fotoğraf okunamadı");});
+};
+ACT["shipphoto-del"]=function(el){patch("s:"+el.dataset.s,{photo:""});saveNow();render(true);};
 
 // Alttaki Takvim düğmesi her zaman takvimi gösterir
 document.addEventListener("click",function(e){
@@ -2256,13 +2267,13 @@ function cardGroups(j,d){
     g.done=g.parts.filter(function(p){return p.st==="tamam";}).length;
     var c=combine(g.parts.map(function(p){return p.st;}));
     g.parts.forEach(function(p){p.locked=lockedAt(j,p.s,d);});
-    g.state=g.parts.every(function(p){return p.locked;})?"locked":c==="tamam"?"tamam":c==="none"?"none":c==="bekleme"?"bekleme":"devam";
+    g.state=g.parts.every(function(p){return p.locked;})?"locked":c==="tamam"||c==="none"||c==="bekleme"||c==="started"?c:"devam";
   });
   return out;
 }
-function mark(state){return '<span class="mk '+state+'" aria-hidden="true">'+(state==="tamam"?"✓":state==="devam"?"◐":state==="bekleme"?"❚❚":state==="locked"?"🔒":"")+'</span>';}
+function mark(state){return '<span class="mk '+state+'" aria-hidden="true">'+(state==="tamam"?"✓":state==="started"?"▶":state==="devam"?"◐":state==="bekleme"?"❚❚":state==="locked"?"🔒":"")+'</span>';}
 // Aşamanın simgesine basınca durum seçenekleri açılır
-var TOOLS=[["none","Başlamadı"],["devam","Devam ediyor"],["bekleme","Beklemede"],["tamam","Tamamlandı"]];
+var TOOLS=[["none","Başlamadı"],["started","Başladı"],["devam","Devam ediyor"],["bekleme","Beklemede"],["tamam","Tamamlandı"]];
 function statusMenu(anchor,title,current,pick){
   var r=anchor.getBoundingClientRect();
   modal('<p class="pop-t" lang="en">'+esc(title)+'</p>'+TOOLS.map(function(t){return '<button class="pop-o'+(current===t[0]?" on":"")+'" data-m="'+t[0]+'">'+mark(t[0])+'<span>'+t[1]+'</span></button>';}).join(""),function(v){if(v)pick(v);});
@@ -2286,9 +2297,9 @@ function sendBack(jid){
 function askSendBack(jid,d,after){
   var j=job(jid),first=firstActivity(jid),marked=Object.keys(index().t[jid]||{}).filter(function(st){return index().t[jid][st].length;}).length;
   modal('<h3>Listeye geri gönderilsin mi?</h3><p lang="en">'+esc((j.loc||"")+" · "+jobTitle(j))+'</p>'+
-    '<p class="hint">İş silinmez, Listeden ekle ekranından tekrar alınır. '+(marked?'<b>'+marked+' aşamadaki işaretler bütün günlerden silinir.</b> ':"")+(photosOf(jid).length?"Fotoğraflar silinmez, gemi fotoğraflarına döner.":"")+'</p>'+
+    '<p class="hint">İş silinmez, Listeden ekle ekranından tekrar alınır. '+(marked?'<b>'+marked+' aşamadaki işaretler bütün günlerden silinir.</b> ':"")+(photosOf(jid).length?"Fotoğraflar silinmez, fotoğraf havuzuna döner.":"")+'</p>'+
     '<button class="btn primary wide" data-m="back">Listeye geri gönder</button>'+
-    (first&&first<d?'<button class="btn wide" data-m="skip">Kalsın, yalnız bu günkü rapora alma</button>':"")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    (first&&first<d?'<button class="btn wide" data-m="skip">Kalsın, yalnız bu günün raporuna koyma</button>':"")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(v==="back"){sendBack(jid);toast("Listeye geri gönderildi");}
     else if(v==="skip"){setDayEntry(jid,d,{skip:true});saveNow();}
     else return;
@@ -2309,7 +2320,7 @@ function subRow(j,d,p,label,cls){
     else why="Önce: "+(s.after||[]).map(function(id){var x=(j.stages||[]).filter(function(y){return y.id===id;})[0];return x&&stageAt(j.id,id,d).s!=="tamam"?x.n:"";}).filter(Boolean).join(", ");
   }
   return '<div class="'+cls+" "+p.st+(lk?" locked":"")+'"><button class="tap" data-a="sub" data-j="'+j.id+'" data-st="'+s.id+'" data-d="'+d+'" aria-pressed="'+(p.st==="tamam")+'"'+(lk?" disabled":"")+'>'+
-    mark(lk?"locked":p.st==="tamam"?"tamam":p.st==="none"?"none":p.st==="bekleme"?"bekleme":"devam")+'<span lang="en">'+esc(label)+(why?'<small class="why">'+esc(why)+'</small>':"")+'</span></button>'+perButtons(j,s)+'</div>';
+    mark(lk?"locked":p.st)+'<span lang="en">'+esc(label)+(why?'<small class="why">'+esc(why)+'</small>':"")+'</span></button>'+perButtons(j,s)+'</div>';
 }
 function jobCard(j,d,onPage,srch){
   var groups=cardGroups(j,d),done=groups.filter(function(g){return g.state==="tamam";}).length;
