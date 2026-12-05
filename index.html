@@ -244,13 +244,17 @@ label.shipph{margin:0;cursor:pointer}
 /* 2.9: Drive'da güncellenen Excel uyarısı */
 .xfnew{border-left:4px solid var(--c,#0a7);margin:8px 0}
 .xfnew b{display:block;margin-bottom:2px}
+
+/* 2.10: sesle yazma */
+button.mic{display:inline-flex;align-items:center;gap:6px;margin:4px 0 8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,#d0d7de);background:#fff;font-size:.85rem;color:inherit}
+button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.9";
+var APP_VER="2.10";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1271,16 +1275,54 @@ function scaleTo(img,max,q){
 function storePhoto(id,full){
   return loadImage(dataUrlToBlob(full)).then(function(img){return idbPut("thumb",id,scaleTo(img,240,0.7));}).catch(function(){}).then(function(){return idbPut("full",id,full);});
 }
+// Fotoğrafın çekildiği gün: JPEG içindeki EXIF DateTimeOriginal, yoksa DateTime. Bulunamazsa null.
+function exifDate(file){
+  if(!file||!/jpe?g$/i.test(file.type||file.name||""))return Promise.resolve(null);
+  return file.slice(0,262144).arrayBuffer().then(function(buf){
+    var v=new DataView(buf),o=2;
+    if(v.byteLength<4||v.getUint16(0)!==0xFFD8)return null;
+    while(o+4<v.byteLength){
+      var mk=v.getUint16(o),len=v.getUint16(o+2);
+      if(mk===0xFFE1&&v.getUint32(o+4)===0x45786966)return tiff(o+10);
+      if((mk&0xFF00)!==0xFF00||mk===0xFFDA)return null;
+      o+=2+len;
+    }
+    return null;
+    function tiff(t){
+      var le=v.getUint16(t)===0x4949;
+      function u16(p){return v.getUint16(p,le);}function u32(p){return v.getUint32(p,le);}
+      function ifd(p,want){
+        if(p<0||p+2>v.byteLength)return null;
+        var n=u16(p),out={};
+        for(var i=0;i<n;i++){
+          var e=p+2+i*12;if(e+12>v.byteLength)break;
+          var tag=u16(e);if(want.indexOf(tag)<0)continue;
+          var cnt=u32(e+4),val=u32(e+8);
+          if(tag===0x8769)out[tag]=val;
+          else{var s="",at=t+val;for(var k=0;k<cnt-1&&at+k<v.byteLength;k++)s+=String.fromCharCode(v.getUint8(at+k));out[tag]=s;}
+        }
+        return out;
+      }
+      var i0=ifd(t+u32(t+4),[0x0132,0x8769])||{},ex=i0[0x8769]?ifd(t+i0[0x8769],[0x9003])||{}:{};
+      var s=ex[0x9003]||i0[0x0132]||"",m=/^(\d{4}):(\d{2}):(\d{2})/.exec(s);
+      if(!m)return null;
+      var d=m[1]+"-"+m[2]+"-"+m[3];
+      // yarından ileri ya da bir yıldan eski tarih güvenilmez sayılır
+      if(d>addDays(todayISO(),1)||d<addDays(todayISO(),-365))return null;
+      return d;
+    }
+  }).catch(function(){return null;});
+}
 // Dosyaları sırayla ekler (bellek dolmasın). jid boşsa günün havuzuna girer.
 function addPhotoFiles(files,sid,jid,d,onProgress){
-  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0;
+  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={};
   function next(){
-    if(i>=list.length)return Promise.resolve({ok:ok,bad:bad});
-    var f=list[i++];if(onProgress)onProgress(i,list.length);
-    return loadImage(f).then(function(img){
+    if(i>=list.length)return Promise.resolve({ok:ok,bad:bad,days:days});
+    var f=list[i++],pd=d;if(onProgress)onProgress(i,list.length);
+    return exifDate(f).then(function(x){if(x)pd=x;return loadImage(f);}).then(function(img){
       var id=genId("f"),full=scaleTo(img,1000,0.8),th=scaleTo(img,240,0.7);if(img.close)img.close();
       return idbPut("full",id,full).then(function(){return idbPut("thumb",id,th);}).then(function(){
-        put("p:"+id,{s:sid,j:jid||"",d:d,ts:(f.lastModified||Date.now())});ok++;
+        put("p:"+id,{s:sid,j:jid||"",d:pd,ts:(f.lastModified||Date.now())});ok++;days[pd]=(days[pd]||0)+1;
       });
     }).catch(function(){bad++;}).then(next);
   }
@@ -1839,8 +1881,8 @@ function dayPage(d){
       '<details class="card pad" data-key="pool-'+s+'"'+(pool.length?" open":"")+'><summary>'+ic("img")+' Fotoğraf havuzu ('+pool.length+')</summary>'+
         '<div class="row">'+fileButtons(s,"",d)+'</div>'+photoGrid(pool,"pool-"+s)+'</details>'+
       '<details class="card pad" data-key="notes-'+s+'"><summary>Günün ek notları'+(note.notes||note.planExtra?" •":"")+'</summary>'+
-        '<label>Yarın için ek maddeler (İngilizce, her satır bir madde)<textarea rows="3" data-c="daynote" data-f="planExtra" data-s="'+s+'" data-d="'+d+'">'+esc(note.planExtra||"")+'</textarea></label>'+
-        '<label>Raporun sonuna eklenecek notlar (İngilizce)<textarea rows="3" data-c="daynote" data-f="notes" data-s="'+s+'" data-d="'+d+'">'+esc(note.notes||"")+'</textarea></label></details></section>';
+        '<label>Yarın için ek maddeler (İngilizce, her satır bir madde)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="planExtra" data-s="'+s+'" data-d="'+d+'">'+esc(note.planExtra||"")+'</textarea></label>'+
+        '<label>Raporun sonuna eklenecek notlar (İngilizce)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="notes" data-s="'+s+'" data-d="'+d+'">'+esc(note.notes||"")+'</textarea></label></details></section>';
   });
   body+='<a class="btn primary wide" href="#/report/'+d+'">'+ic("doc")+' Word raporu hazırla</a>';
   return shell(body,"cal",backHead("#/cal","Günlük işler",fmtShort(d)));
@@ -1864,8 +1906,10 @@ CHG.addph=function(el){
   var files=el.files;if(!files||!files.length)return;
   var s=el.dataset.s,j=el.dataset.j,d=el.dataset.d,arr=Array.prototype.slice.call(files);el.value="";
   addPhotoFiles(arr,s,j,d,function(i,n){toast("Fotoğraf ekleniyor "+i+" / "+n);}).then(function(r){
-    if(j&&r.ok)setDayEntry(j,d,{on:true});
-    var jj=j&&job(j);saveNow();toast(r.ok+" fotoğraf eklendi"+(jj?" · "+(jj.loc||jj.title):"")+(r.bad?" · "+r.bad+" dosya okunamadı":""));render(true);
+    if(j&&r.ok)Object.keys(r.days).forEach(function(x){setDayEntry(j,x,{on:true});});
+    var other=Object.keys(r.days).filter(function(x){return x!==d;}).sort();
+    var moved=other.length?" · "+other.map(function(x){return r.days[x]+" tanesi çekildiği güne, "+fmtShort(x);}).join(", "):"";
+    var jj=j&&job(j);saveNow();toast(r.ok+" fotoğraf eklendi"+(jj?" · "+(jj.loc||jj.title):"")+moved+(r.bad?" · "+r.bad+" dosya okunamadı":""));render(true);
   });
 };
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
@@ -1948,11 +1992,11 @@ function jobPage(jid,d){
     '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
       (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
-      '<textarea rows="3" lang="en" data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
+      '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
       (k==="completed"||k==="waiting"?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez.</p>':""):
       '<label class="check"><input type="checkbox" data-c="tom" data-j="'+jid+'" data-d="'+d+'"'+(y.tom==="bitecek"?" checked":"")+'> Yarın bitecek</label><label>Yarınki plan cümlesi'+(y.plan?' <button class="link" data-a="auto" data-f="plan" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+'<textarea rows="2" lang="en" data-c="line" data-f="plan" data-j="'+jid+'" data-d="'+d+'">'+esc(planLine(j,d))+'</textarea></label>')+
-      '<label>Süren sorun, İngilizce. Siz silene kadar her gün devam eder ve raporda Remarks bölümüne girer<textarea rows="2" lang="en" data-c="remark" data-j="'+jid+'" data-d="'+d+'">'+esc(remarkAt(jid,d))+'</textarea></label>'+
-      '<label>Fotoğraf altı ek not (İngilizce)<textarea rows="2" lang="en" data-c="entry" data-f="xn" data-j="'+jid+'" data-d="'+d+'">'+esc(y.xn||"")+'</textarea></label>'+
+      '<label>Süren sorun, İngilizce. Siz silene kadar her gün devam eder ve raporda Remarks bölümüne girer<textarea rows="2" lang="en" data-mic data-c="remark" data-j="'+jid+'" data-d="'+d+'">'+esc(remarkAt(jid,d))+'</textarea></label>'+
+      '<label>Fotoğraf altı ek not (İngilizce)<textarea rows="2" lang="en" data-mic data-c="entry" data-f="xn" data-j="'+jid+'" data-d="'+d+'">'+esc(y.xn||"")+'</textarea></label>'+
       '<label>Günün notu, sadece sizin için<input data-c="entry" data-f="note" data-j="'+jid+'" data-d="'+d+'" value="'+esc(y.note||"")+'"></label>'+
       '<label class="check"><input type="checkbox" data-c="skip" data-j="'+jid+'" data-d="'+d+'"'+(y.skip?" checked":"")+'> Bu işi bu günün Word raporuna koyma</label></div>'+
     '<div class="row"><a class="btn" href="#/edit/'+jid+'/'+d+'">İş bilgilerini ve aşamaları düzenle</a><a class="btn" href="#/copy/'+jid+'/'+d+'">Kopyala, başka yer için</a><button class="btn warn" data-a="deljob" data-j="'+jid+'" data-d="'+d+'">İşi sil</button></div>';
@@ -2004,7 +2048,7 @@ function formPage(mode,a,d){
   var body='<div class="card pad">'+shipChip(j.s)+(src?'<p class="hint">“'+esc(src.loc)+'” işinin kopyası. Yeni yeri yazın; aşamalar, rapor aşamaları ve limitler aynen gelir.</p>':"")+f("loc","İşin yeri veya ekipman (İngilizce)",j.loc,"loc")+f("title","İş başlığı (İngilizce)",j.title,"title")+f("bolum","Bölüm",j.bolum,"bolum")+f("proje","Proje",j.proje,"proje")+f("resp","Sorumlu",j.resp,"resp")+
     '<label>Aşamalar, her satıra bir aşama (İngilizce)<textarea id="f-stages" rows="8" lang="en">'+esc((j.stages||[]).map(function(s){return s.n;}).join("\n"))+'</textarea></label>'+
     '<label>Limitler, sarı etiketler. Her satıra bir limit. Aşama adı ve iki nokta ile başlarsa o aşamaya bağlanır<textarea id="f-limit" rows="4" lang="en">'+esc(limitLines(j).join("\n"))+'</textarea></label>'+
-    '<label>İş notu, gri kutu. Rapora girmez<textarea id="f-note" rows="3">'+esc(j.note||"")+'</textarea></label>'+
+    '<label>İş notu, gri kutu. Rapora girmez<textarea id="f-note" rows="3" lang="tr" data-mic>'+esc(j.note||"")+'</textarea></label>'+
     '<button class="btn primary wide" data-a="savejob" data-mode="'+mode+'" data-id="'+esc(a)+'" data-d="'+d+'">Kaydet</button></div>';
   return shell(body,mode==="new"?"list":"cal",backHead(back,mode==="edit"?"İşi düzenle":mode==="copy"?"İşi kopyala":"Yeni iş",ship(j.s).name));
 }
@@ -2176,8 +2220,10 @@ ACT["xlsx-drive"]=function(el){
 // Drive'daki Excel'i indirir; "Al" denirse dosyayı ve sürümünü gemi için hatırlar (eşitlenen kayıt: xf:<gemi>)
 function xlsxFromDrive(s,id){
   toast("Excel indiriliyor…");
-  return dfetch(API+"/files/"+encodeURIComponent(id)+"?fields=id,name,md5Checksum,modifiedTime").then(function(m){
-    return dfetch(API+"/files/"+encodeURIComponent(id)+"?alt=media",{},"blob").then(function(b){return b.arrayBuffer();}).then(function(buf){
+  return dfetch(API+"/files/"+encodeURIComponent(id)+"?fields=id,name,md5Checksum,modifiedTime,mimeType").then(function(m){
+    var gs=m.mimeType==="application/vnd.google-apps.spreadsheet";
+    var url=API+"/files/"+encodeURIComponent(id)+(gs?"/export?mimeType="+encodeURIComponent("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"):"?alt=media");
+    return dfetch(url,{},"blob").then(function(b){return b.arrayBuffer();}).then(function(buf){
       return importXlsxBuffer(s,buf,function(){put("xf:"+s,{id:m.id,name:m.name,md5:m.md5Checksum||m.modifiedTime});delete XF_NEW[s];lsSet("ikg_xfnew",XF_NEW);});
     });
   });
@@ -2216,9 +2262,9 @@ function loadPicker(){
 function pickDriveXlsx(c){
   return new Promise(function(res){
     var P=google.picker;
-    var view=new P.DocsView(P.ViewId.DOCS).setMimeTypes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").setMode(P.DocsViewMode.LIST);
+    var view=new P.DocsView(P.ViewId.DOCS).setMimeTypes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.google-apps.spreadsheet").setMode(P.DocsViewMode.LIST);
     new P.PickerBuilder().addView(view).setOAuthToken(DRV.token).setDeveloperKey(c.pickerKey)
-      .setAppId(String(c.clientId).split("-")[0]).setLocale("tr").setTitle("Excel iş listesini seçin")
+      .setAppId(String(c.clientId).split("-")[0]).setLocale("tr").setTitle("Excel ya da Google E-Tablosu seçin")
       .setCallback(function(d){
         if(d[P.Response.ACTION]===P.Action.PICKED)res(d[P.Response.DOCUMENTS][0][P.Document.ID]);
         else if(d[P.Response.ACTION]===P.Action.CANCEL)res(null);
@@ -2272,7 +2318,7 @@ function render(keep){
   window.scrollTo(0,same&&keep?y:0);LAST_HASH=location.hash;
   // iş sayfasındaki geri oku gelinen listeye dönsün
   if(!r[0]||/^(cal|day|search|list|pick)$/.test(r[0]))VIEW.back=location.hash||"#/cal";
-  paintThumbs();drvStatus();
+  paintThumbs();drvStatus();addMics();
 }
 window.addEventListener("hashchange",function(){closeModal();VIEW.pendingRender=false;render();});
 document.addEventListener("click",function(e){
@@ -2290,6 +2336,35 @@ loadDB().then(function(){
     navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(function(){});
   if(drvCfg().enabled&&online()){loadGis().catch(function(){});if(tokenOk())sync();}
 });
+
+/* ---------- Sesle yazma: Chrome'un konuşma tanıması. İngilizce alanda İngilizce, Türkçe alanda Türkçe dinler ---------- */
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,MIC=null;
+function addMics(){
+  if(!SR)return;
+  Array.prototype.forEach.call(document.querySelectorAll("textarea[data-mic]"),function(t,i){
+    if(t.nextElementSibling&&t.nextElementSibling.classList.contains("mic"))return;
+    if(!t.id)t.id="mic-t"+i+"-"+Date.now().toString(36);
+    var b=document.createElement("button");b.type="button";b.className="mic";b.setAttribute("data-a","mic");b.setAttribute("data-t",t.id);
+    b.innerHTML='🎤 '+(t.lang==="tr"?"Türkçe söyle":"İngilizce söyle");
+    t.insertAdjacentElement("afterend",b);
+  });
+}
+ACT.mic=function(b){
+  var t=document.getElementById(b.dataset.t);if(!t)return;
+  if(MIC){try{MIC.stop();}catch(e){}return;}
+  if(!online()){toast("Sesle yazmak için internet gerekir");return;}
+  var r=new SR();r.lang=t.lang==="tr"?"tr-TR":"en-US";r.interimResults=false;r.maxAlternatives=1;
+  MIC=r;b.classList.add("on");b.innerHTML="● Dinliyor, durdurmak için dokunun";
+  r.onresult=function(e){
+    var txt=Array.prototype.map.call(e.results,function(x){return x[0].transcript;}).join(" ").trim();if(!txt)return;
+    if(t.lang!=="tr")txt=txt.charAt(0).toUpperCase()+txt.slice(1);
+    t.value=(t.value&&!/\s$/.test(t.value)?t.value+(/[.!?]$/.test(t.value.trim())?" ":" "):t.value)+txt;
+    t.dispatchEvent(new Event("input",{bubbles:true}));t.dispatchEvent(new Event("change",{bubbles:true}));
+  };
+  r.onerror=function(e){toast(e.error==="not-allowed"?"Mikrofon izni verilmedi":e.error==="network"?"Sesle yazmak için internet gerekir":"Ses anlaşılamadı");};
+  r.onend=function(){MIC=null;b.classList.remove("on");b.innerHTML='🎤 '+(t.lang==="tr"?"Türkçe söyle":"İngilizce söyle");};
+  try{r.start();}catch(e){MIC=null;toast("Mikrofon açılamadı");}
+};
 
 /* ============================ Arama ============================ */
 // Türkçe küçültme İngilizce "I" harfini "ı" yapar; aramada harfler sadeleştirilir
