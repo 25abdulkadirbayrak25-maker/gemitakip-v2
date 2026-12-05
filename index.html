@@ -247,7 +247,7 @@ label.shipph{margin:0;cursor:pointer}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.7";
+var APP_VER="2.8";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2103,13 +2103,14 @@ function setPage(){
     function inp(f,label,type){return '<label>'+label+'<input type="'+(type||"text")+'" data-c="ship" data-s="'+s+'" data-f="'+f+'" value="'+esc(sh[f]||"")+'"></label>';}
     return '<details class="card pad" data-key="ship-'+s+'" style="border-left:5px solid '+sh.color+'"><summary>'+(has?esc(sh.name):"İkinci gemiyi ekle")+'</summary>'+inp("name","Gemi adı")+inp("yard","Tersane")+
       (has?'<div class="shipset">'+(sh.photo?'<img src="'+esc(sh.photo)+'" alt="Gemi fotoğrafı">':"")+'<label class="btn">'+ic("img")+(sh.photo?" Fotoğrafı değiştir":" Gemi fotoğrafı seç")+shipPhotoInput(s)+'</label>'+(sh.photo?'<button class="btn" data-a="shipphoto-del" data-s="'+s+'">Kaldır</button>':"")+'</div><p class="hint">Takvimde ve Word raporunun başlığında görünür.</p>':"")+'<div class="two">'+MS.map(function(m){return inp(m[0],m[1],"date");}).join("")+'</div>'+inp("color","Gemi rengi","color")+
-      '<label class="btn wide">Excel iş listesi al (.xlsx)<input type="file" accept=".xlsx" hidden data-c="xlsx" data-s="'+s+'"></label><p class="hint">'+(index().bySid[s]||[]).length+' iş kayıtlı. Aynı dosyayı tekrar almak işleri çoğaltmaz; Excel\'deki bilgiler uygulamadaki düzenlemelerin yerine geçer.</p></details>';
+      '<div class="row"><label class="btn">Excel iş listesi al (.xlsx)<input type="file" accept=".xlsx" hidden data-c="xlsx" data-s="'+s+'"></label><button class="btn" data-a="xlsx-drive" data-s="'+s+'">Drive\'dan Excel seç</button></div><p class="hint">'+(index().bySid[s]||[]).length+' iş kayıtlı. Aynı dosyayı tekrar almak işleri çoğaltmaz; Excel\'deki bilgiler uygulamadaki düzenlemelerin yerine geçer.</p></details>';
   }).join("");
   var deleted=Object.keys(DB.r).filter(function(k){return k.indexOf("j:")===0&&DB.r[k].x;});
   var body='<h3 class="sh">Gemiler</h3>'+ships+
     '<h3 class="sh">Google Drive eşitleme</h3><div class="card pad"><div id="drv-status" class="status">'+esc(drvStatusText())+'</div>'+
       '<label>Google Client ID<input id="cid" value="'+esc(c.clientId||"")+'" autocomplete="off"></label>'+
       '<div class="row"><button class="btn primary" data-a="drv-connect">'+(c.enabled?"Yeniden bağlan":"Bağlan")+'</button>'+(c.enabled?'<button class="btn" data-a="drv-sync">Şimdi eşitle</button><button class="btn" data-a="drv-off">Bağlantıyı kes</button>':"")+'</div>'+
+      '<label>Drive dosya seçici API anahtarı<input data-c="pickerkey" value="'+esc(c.pickerKey||"")+'" autocomplete="off"></label>'+
       '<label class="check"><input type="checkbox" data-c="autoup"'+(c.autoUp?" checked":"")+'> Yeni fotoğraflar kendiliğinden yüklensin</label>'+
       '<div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
     '<h3 class="sh">İnternet kullanımı</h3><div class="card pad"><div id="net-usage">'+netHTML()+'</div><p class="hint">Programın Drive için harcadığı yaklaşık veri.</p><button class="btn" data-a="net-reset">Sayacı sıfırla</button></div>'+
@@ -2126,10 +2127,8 @@ CHG.ship=function(el){
   if(!get("s:"+s)){if(el.dataset.f!=="name"){toast("Önce gemi adını yazın");return;}o.color=SHIP_DEF[s].color;}
   patch("s:"+s,o);saveNow();
 };
-CHG.xlsx=function(el){
-  var f=el.files[0],s=el.dataset.s;el.value="";if(!f)return;
-  if(!get("s:"+s)){toast("Önce gemi adını yazın");return;}
-  f.arrayBuffer().then(readXlsx).then(function(sheets){
+function importXlsxBuffer(s,buf){
+  return readXlsx(buf).then(function(sheets){
     var list=jobsFromSheets(sheets),gone=staleJobs(s,list);
     var free=gone.filter(function(j){return !jobHasData(j.id);}),kept=gone.length-free.length;
     var info=gone.length?'<p>Excel\'de artık olmayan '+gone.length+' eski iş var. '+(free.length?'Hiç kaydı olmayan '+free.length+' tanesi silinecek. ':'')+(kept?kept+' tanesinde durum, fotoğraf ya da not olduğu için silinmeyecek; isterseniz elle silebilirsiniz.':'')+'</p>':'';
@@ -2137,8 +2136,60 @@ CHG.xlsx=function(el){
       if(!v)return;var r=importJobs(s,list);free.forEach(function(j){autoRemove(j.id);});saveNow();
       toast(r.added+" yeni iş, "+r.updated+" güncellenen"+(free.length?", "+free.length+" eski iş silindi":""));render(true);
     });
+  });
+}
+CHG.xlsx=function(el){
+  var f=el.files[0],s=el.dataset.s;el.value="";if(!f)return;
+  if(!get("s:"+s)){toast("Önce gemi adını yazın");return;}
+  f.arrayBuffer().then(function(b){return importXlsxBuffer(s,b);}).catch(function(e){toast(e.message);});
+};
+// Drive'dan Excel: Google'ın dosya seçme penceresi. Seçilen dosya drive.file izniyle okunur, başka izin gerekmez.
+ACT["xlsx-drive"]=function(el){
+  var s=el.dataset.s;
+  if(!get("s:"+s)){toast("Önce gemi adını yazın");return;}
+  if(!online()){toast("İnternet yok; Drive'dan seçmek için internet gerekir");return;}
+  var c=drvCfg();
+  if(!c.clientId){toast("Önce Drive'a bağlanın");return;}
+  if(!c.pickerKey){pickerKeyAsk(function(){ACT["xlsx-drive"](el);});return;}
+  var tok=tokenOk()?Promise.resolve():loadGis().then(function(){return requestToken(!!c.enabled);});
+  tok.then(loadPicker).then(function(){return pickDriveXlsx(c);}).then(function(id){
+    if(!id)return;
+    toast("Excel indiriliyor…");
+    return dfetch(API+"/files/"+encodeURIComponent(id)+"?alt=media",{},"blob").then(function(b){return b.arrayBuffer();}).then(function(buf){return importXlsxBuffer(s,buf);});
   }).catch(function(e){toast(e.message);});
 };
+function pickerKeyAsk(done){
+  modal('<h3>Drive dosya seçici için API anahtarı</h3><p class="hint">Google Cloud Console\'da aynı projede Google Picker API\'yi açıp bir API anahtarı oluşturun ve buraya yapıştırın. Bir kez yeterli.</p><label>API anahtarı<input id="pk" autocomplete="off"></label><button class="btn primary wide" data-m="ok">Kaydet</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    if(!v)return;
+  });
+  var b=document.querySelector('#modal [data-m=ok]');
+  if(b)b.addEventListener("click",function(){var k=(document.getElementById("pk")||{}).value||"";k=k.trim();if(k.length<20){toast("Anahtar eksik görünüyor");return;}drvSave({pickerKey:k});setTimeout(done,50);},true);
+}
+var PICKER_P=null;
+function loadPicker(){
+  if(window.google&&google.picker)return Promise.resolve();
+  if(!PICKER_P)PICKER_P=new Promise(function(res,rej){
+    function go(){gapi.load("picker",{callback:res,onerror:function(){PICKER_P=null;rej(new Error("Dosya seçici yüklenemedi"));}});}
+    if(window.gapi&&gapi.load)return go();
+    var sc=document.createElement("script");sc.src="https://apis.google.com/js/api.js";sc.async=true;
+    sc.onload=go;sc.onerror=function(){PICKER_P=null;sc.remove();rej(new Error("Dosya seçici yüklenemedi"));};
+    document.head.appendChild(sc);
+  });
+  return PICKER_P;
+}
+function pickDriveXlsx(c){
+  return new Promise(function(res){
+    var P=google.picker;
+    var view=new P.DocsView(P.ViewId.DOCS).setMimeTypes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").setMode(P.DocsViewMode.LIST);
+    new P.PickerBuilder().addView(view).setOAuthToken(DRV.token).setDeveloperKey(c.pickerKey)
+      .setAppId(String(c.clientId).split("-")[0]).setLocale("tr").setTitle("Excel iş listesini seçin")
+      .setCallback(function(d){
+        if(d[P.Response.ACTION]===P.Action.PICKED)res(d[P.Response.DOCUMENTS][0][P.Document.ID]);
+        else if(d[P.Response.ACTION]===P.Action.CANCEL)res(null);
+      }).build().setVisible(true);
+  });
+}
+CHG.pickerkey=function(el){drvSave({pickerKey:el.value.trim()});toast("Kaydedildi");};
 CHG.font=function(el){put("cfg:font",{v:el.value.trim()});};
 CHG.autoup=function(el){drvSave({autoUp:el.checked});if(!el.checked)DRV.upStop=true;else syncSoon();};
 ACT["drv-connect"]=function(){
