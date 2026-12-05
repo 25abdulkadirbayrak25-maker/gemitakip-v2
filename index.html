@@ -241,13 +241,16 @@ a.btn.wide{text-align:center;text-decoration:none;display:block}
 .shipimg{width:62px;height:62px;border-radius:12px;object-fit:cover;margin-left:auto;flex-shrink:0;border:2px solid rgba(255,255,255,.55);position:relative;z-index:1}
 label.shipph{margin:0;cursor:pointer}
 .shipset{display:flex;gap:8px;align-items:center;margin:8px 0}.shipset img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex-shrink:0}
+/* 2.9: Drive'da güncellenen Excel uyarısı */
+.xfnew{border-left:4px solid var(--c,#0a7);margin:8px 0}
+.xfnew b{display:block;margin-bottom:2px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.8";
+var APP_VER="2.9";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1329,6 +1332,7 @@ var API="https://www.googleapis.com/drive/v3",UPAPI="https://www.googleapis.com/
 var FOLDER_NAME="GemiTakip v2",DATA_NAME="tersanetakip-veri.json";
 // GemiTakip ile aynı adres olduğundan aynı OAuth istemcisi kullanılabilir
 var DEFAULT_CLIENT="964276538283-itcrffiqhcmumtdkl92uq46097csf93t.apps.googleusercontent.com";
+var XF_NEW=lsGet("ikg_xfnew",null)||{};   // Drive'da değişmiş Excel'ler: {gemi:md5}
 var DRV={token:null,exp:0,client:null,busy:false,err:"",last:0,again:false,timer:null,refreshing:false,lastTry:0,
   upStop:false,upBusy:false,dl:{busy:false,done:0,total:0,ctl:null,stopped:false}};
 try{var _t=JSON.parse(sessionStorage.getItem("ikg_tok")||"null");if(_t){DRV.token=_t.t;DRV.exp=_t.e;}}catch(e){}
@@ -1518,13 +1522,25 @@ function sync(manual){
     return syncData(c).then(function(){
       if(DRV.pulled){DRV.pulled=false;toast("Diğer cihazdaki değişiklikler alındı");rerenderSafe();}
       return processTrash(c);
-    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);});
+    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);}).then(checkXlsx);
   }).then(function(){DRV.last=Date.now();DRV.busy=false;drvStatus();if(DRV.again){DRV.again=false;syncSoon();}return true;},
   function(e){DRV.busy=false;DRV.err=String(e&&e.message||e);
     if(e&&e.status===404)drvSave({root:null,photos:null,seen:{}});
     drvStatus();return false;});
 }
 // Veri dosyası her seferinde bütün olarak yüklendiği için değişiklikler biriktirilir (kota)
+// Takip edilen Excel değişmiş mi: yalnız dosya bilgisi okunur (birkaç yüz bayt), dosya indirilmez
+function checkXlsx(){
+  var ss=["g1","g2"].filter(function(s){return get("xf:"+s);}),changed=false;
+  return ss.reduce(function(p,s){return p.then(function(){
+    var x=get("xf:"+s);
+    return dfetch(API+"/files/"+encodeURIComponent(x.id)+"?fields=md5Checksum,modifiedTime,trashed").then(function(m){
+      var v=m.md5Checksum||m.modifiedTime,was=!!XF_NEW[s];
+      if(!m.trashed&&v&&v!==x.md5)XF_NEW[s]=v;else delete XF_NEW[s];
+      if(was!==!!XF_NEW[s])changed=true;
+    },function(){});
+  });},Promise.resolve()).then(function(){if(changed)rerenderSafe();});
+}
 function syncSoon(){clearTimeout(DRV.timer);DRV.timer=setTimeout(function(){DRV.timer=null;sync();},45000);}
 document.addEventListener("visibilitychange",function(){
   if(document.visibilityState==="visible"){if(Date.now()-DRV.last>60000)sync();}
@@ -1805,7 +1821,7 @@ ACT.month=function(el){
 };
 ACT.ship=function(el){uiSet({ship:el.dataset.v});render(true);};
 function calPage(){
-  return shell(searchBox()+'<div id="sres">'+globalResults()+'</div><div id="calrest"'+(searching()?" hidden":"")+'>'+heroHTML()+seg("ship",UI.ship,true)+calendarHTML()+'<a class="btn primary wide" href="#/day/'+todayISO()+'">Bugünün işleri</a></div>',"cal");
+  return shell(searchBox()+'<div id="sres">'+globalResults()+'</div><div id="calrest"'+(searching()?" hidden":"")+'>'+xlsxUpdateHTML()+heroHTML()+seg("ship",UI.ship,true)+calendarHTML()+'<a class="btn primary wide" href="#/day/'+todayISO()+'">Bugünün işleri</a></div>',"cal");
 }
 
 /* ---------- Gün ---------- */
@@ -2103,7 +2119,7 @@ function setPage(){
     function inp(f,label,type){return '<label>'+label+'<input type="'+(type||"text")+'" data-c="ship" data-s="'+s+'" data-f="'+f+'" value="'+esc(sh[f]||"")+'"></label>';}
     return '<details class="card pad" data-key="ship-'+s+'" style="border-left:5px solid '+sh.color+'"><summary>'+(has?esc(sh.name):"İkinci gemiyi ekle")+'</summary>'+inp("name","Gemi adı")+inp("yard","Tersane")+
       (has?'<div class="shipset">'+(sh.photo?'<img src="'+esc(sh.photo)+'" alt="Gemi fotoğrafı">':"")+'<label class="btn">'+ic("img")+(sh.photo?" Fotoğrafı değiştir":" Gemi fotoğrafı seç")+shipPhotoInput(s)+'</label>'+(sh.photo?'<button class="btn" data-a="shipphoto-del" data-s="'+s+'">Kaldır</button>':"")+'</div><p class="hint">Takvimde ve Word raporunun başlığında görünür.</p>':"")+'<div class="two">'+MS.map(function(m){return inp(m[0],m[1],"date");}).join("")+'</div>'+inp("color","Gemi rengi","color")+
-      '<div class="row"><label class="btn">Excel iş listesi al (.xlsx)<input type="file" accept=".xlsx" hidden data-c="xlsx" data-s="'+s+'"></label><button class="btn" data-a="xlsx-drive" data-s="'+s+'">Drive\'dan Excel seç</button></div><p class="hint">'+(index().bySid[s]||[]).length+' iş kayıtlı. Aynı dosyayı tekrar almak işleri çoğaltmaz; Excel\'deki bilgiler uygulamadaki düzenlemelerin yerine geçer.</p></details>';
+      '<div class="row"><label class="btn">Excel iş listesi al (.xlsx)<input type="file" accept=".xlsx" hidden data-c="xlsx" data-s="'+s+'"></label><button class="btn" data-a="xlsx-drive" data-s="'+s+'">Drive\'dan Excel seç</button></div>'+xlsxUpdateHTML(s)+(get("xf:"+s)?'<p class="hint">Takip edilen Drive dosyası: '+esc(get("xf:"+s).name||"")+'. Dosya değişince burada ve takvimde uyarı çıkar.</p>':'')+'<p class="hint">'+(index().bySid[s]||[]).length+' iş kayıtlı. Aynı dosyayı tekrar almak işleri çoğaltmaz; Excel\'deki bilgiler uygulamadaki düzenlemelerin yerine geçer.</p></details>';
   }).join("");
   var deleted=Object.keys(DB.r).filter(function(k){return k.indexOf("j:")===0&&DB.r[k].x;});
   var body='<h3 class="sh">Gemiler</h3>'+ships+
@@ -2127,13 +2143,13 @@ CHG.ship=function(el){
   if(!get("s:"+s)){if(el.dataset.f!=="name"){toast("Önce gemi adını yazın");return;}o.color=SHIP_DEF[s].color;}
   patch("s:"+s,o);saveNow();
 };
-function importXlsxBuffer(s,buf){
+function importXlsxBuffer(s,buf,onTake){
   return readXlsx(buf).then(function(sheets){
     var list=jobsFromSheets(sheets),gone=staleJobs(s,list);
     var free=gone.filter(function(j){return !jobHasData(j.id);}),kept=gone.length-free.length;
     var info=gone.length?'<p>Excel\'de artık olmayan '+gone.length+' eski iş var. '+(free.length?'Hiç kaydı olmayan '+free.length+' tanesi silinecek. ':'')+(kept?kept+' tanesinde durum, fotoğraf ya da not olduğu için silinmeyecek; isterseniz elle silebilirsiniz.':'')+'</p>':'';
     modal('<h3>'+list.length+' iş bulundu</h3><p>'+esc(ship(s).name)+' listesine alınsın mı?</p>'+info+'<button class="btn primary wide" data-m="ok">Al</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
-      if(!v)return;var r=importJobs(s,list);free.forEach(function(j){autoRemove(j.id);});saveNow();
+      if(!v)return;var r=importJobs(s,list);free.forEach(function(j){autoRemove(j.id);});if(onTake)onTake();saveNow();
       toast(r.added+" yeni iş, "+r.updated+" güncellenen"+(free.length?", "+free.length+" eski iş silindi":""));render(true);
     });
   });
@@ -2154,10 +2170,30 @@ ACT["xlsx-drive"]=function(el){
   var tok=tokenOk()?Promise.resolve():loadGis().then(function(){return requestToken(!!c.enabled);});
   tok.then(loadPicker).then(function(){return pickDriveXlsx(c);}).then(function(id){
     if(!id)return;
-    toast("Excel indiriliyor…");
-    return dfetch(API+"/files/"+encodeURIComponent(id)+"?alt=media",{},"blob").then(function(b){return b.arrayBuffer();}).then(function(buf){return importXlsxBuffer(s,buf);});
+    return xlsxFromDrive(s,id);
   }).catch(function(e){toast(e.message);});
 };
+// Drive'daki Excel'i indirir; "Al" denirse dosyayı ve sürümünü gemi için hatırlar (eşitlenen kayıt: xf:<gemi>)
+function xlsxFromDrive(s,id){
+  toast("Excel indiriliyor…");
+  return dfetch(API+"/files/"+encodeURIComponent(id)+"?fields=id,name,md5Checksum,modifiedTime").then(function(m){
+    return dfetch(API+"/files/"+encodeURIComponent(id)+"?alt=media",{},"blob").then(function(b){return b.arrayBuffer();}).then(function(buf){
+      return importXlsxBuffer(s,buf,function(){put("xf:"+s,{id:m.id,name:m.name,md5:m.md5Checksum||m.modifiedTime});delete XF_NEW[s];lsSet("ikg_xfnew",XF_NEW);});
+    });
+  });
+}
+ACT["xlsx-update"]=function(el){
+  var s=el.dataset.s,x=get("xf:"+s);if(!x)return;
+  if(!online()){toast("İnternet yok");return;}
+  var tok=tokenOk()?Promise.resolve():loadGis().then(function(){return requestToken(true);});
+  tok.then(function(){return xlsxFromDrive(s,x.id);}).catch(function(e){toast(e.message);});
+};
+// Güncellenen Excel için uyarı satırı (takvim ve ayarlar)
+function xlsxUpdateHTML(only){
+  return Object.keys(XF_NEW).filter(function(s){return (!only||only===s)&&get("s:"+s)&&get("xf:"+s);}).map(function(s){
+    return '<div class="card pad xfnew" style="--c:'+ship(s).color+'"><b>'+esc(ship(s).name)+' iş listesi Drive\'da güncellendi</b><p class="hint">'+esc(get("xf:"+s).name||"")+'</p><button class="btn primary wide" data-a="xlsx-update" data-s="'+s+'">Yeni listeyi al</button></div>';
+  }).join("");
+}
 function pickerKeyAsk(done){
   modal('<h3>Drive dosya seçici için API anahtarı</h3><p class="hint">Google Cloud Console\'da aynı projede Google Picker API\'yi açıp bir API anahtarı oluşturun ve buraya yapıştırın. Bir kez yeterli.</p><label>API anahtarı<input id="pk" autocomplete="off"></label><button class="btn primary wide" data-m="ok">Kaydet</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;
