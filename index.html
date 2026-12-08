@@ -257,7 +257,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.13";
+var APP_VER="2.14";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2589,7 +2589,7 @@ document.addEventListener("click",function(e){
 
 /* ============================ Fotoğraf önerisi (2.13) ============================
    Havuzdaki fotoğrafın hangi işe ait olduğunu üç ipucuyla tahmin eder, hepsi cihazda ve internetsiz:
-   1. Görüntü izi: işlere daha önce atılmış fotoğraflara benzerlik. Her atama yeni örnek olur; öğrenme kendiliğinden sürer.
+   1. Görüntü izi: iki gemide işlere atılmış bütün fotoğraflara benzerlik. Her atama yeni örnek olur; öğrenme kendiliğinden sürer.
    2. Seri: birkaç dakika arayla çekilen ve birbirine benzeyen fotoğraflar tek grup sayılır.
    3. Saat yakınlığı: aynı gün o saatlerde aynı işe atılmış fotoğraf ya da o işte işaretlenmiş aşama varsa öne çıkar.
    İz yalnız bu cihazda tutulur (IndexedDB "kv", anahtar fp:<id>); Drive'a gitmez. */
@@ -2634,6 +2634,16 @@ function fpOf(id){
     });
   }).catch(function(){return null;});
 }
+// Cihazdaki bütün izler oturum başına bir kez topluca okunur (binlerce fotoğrafta tek tek okumak yavaş)
+var FP_ALL=null;
+function fpLoadAll(){
+  if(FP_ALL)return FP_ALL;
+  var r=IDBKeyRange.bound("fp:","fp:\uffff");
+  FP_ALL=Promise.all([idbReq("kv","readonly",function(o){return o.getAllKeys(r);}),idbReq("kv","readonly",function(o){return o.getAll(r);})]).then(function(a){
+    a[0].forEach(function(k,i){if(!FP[k.slice(3)])FP[k.slice(3)]=a[1][i];});
+  }).catch(function(){FP_ALL=null;});
+  return FP_ALL;
+}
 // Benzerlik 0..1
 function fpSim(a,b){
   if(!a||!b)return 0;
@@ -2644,20 +2654,22 @@ function fpSim(a,b){
   var s3=0;for(i=0;i<16;i++)s3+=Math.min(a.c[i],b.c[i]);
   return 0.3*s1+0.35*s2+0.35*s3;
 }
-var SERI_SN=150,SERI_BENZER=0.42,ORNEK_GUN=14,ORNEK_SAYI=15;
-// Bir geminin bir günündeki havuz için gruplar ve iş önerileri
-function poolSuggestions(sid,d){
+var SERI_SN=150,SERI_BENZER=0.42;
+// 2.13a: işin iki gemide ortak anahtarı (gemiler sister ship, işler çoğunlukla aynı)
+function jobKey(j){return norm(j.loc)+"|"+norm(j.title);}
+// Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
+// Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
+function poolSuggestions(sid,d,onProgress){
   var pool=poolOf(sid,d).slice().sort(function(a,b){return (a.ts||0)-(b.ts||0);});
   if(!pool.length)return Promise.resolve([]);
-  var ix=index(),from=addDays(d,-ORNEK_GUN),cand={},today={};
-  dayJobs(sid,d).forEach(function(j){cand[j.id]=j;today[j.id]=1;});
-  (ix.bySid[sid]||[]).forEach(function(j){
-    if((ix.ph[j.id]||[]).some(function(p){return p.d>=from&&p.d<=d;}))cand[j.id]=j;
-  });
-  // her iş için en yeni örnek fotoğraflar
-  var refs={};
-  Object.keys(cand).forEach(function(jid){
-    refs[jid]=(ix.ph[jid]||[]).filter(function(p){return p.d<=d;}).slice().sort(function(a,b){return b.d>a.d?1:b.d<a.d?-1:(b.ts||0)-(a.ts||0);}).slice(0,ORNEK_SAYI);
+  var ix=index(),cand={},today={},byKey={};
+  (ix.bySid[sid]||[]).forEach(function(j){cand[j.id]=j;byKey[jobKey(j)]=j.id;});
+  dayJobs(sid,d).forEach(function(j){today[j.id]=1;});
+  var refs={};Object.keys(cand).forEach(function(jid){refs[jid]=[];});
+  Object.keys(ix.ph).forEach(function(jid){
+    var j=ix.jobs[jid];if(!j)return;
+    var to=cand[jid]?jid:byKey[jobKey(j)];if(!to)return;
+    ix.ph[jid].forEach(function(p){refs[to].push(p);});
   });
   // aynı gün işlere atılmış fotoğrafların saatleri ve aşama işaretleme saatleri
   var sameDay=[],marks=[];
@@ -2670,7 +2682,8 @@ function poolSuggestions(sid,d){
   });
   var ids=[];pool.forEach(function(p){ids.push(p.id);});
   Object.keys(refs).forEach(function(jid){refs[jid].forEach(function(p){ids.push(p.id);});});
-  return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id);});},Promise.resolve()).then(function(){
+  var done=0;
+  return fpLoadAll().then(function(){ids=ids.filter(function(id){return !FP[id];});}).then(function(){return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id).then(function(){done++;if(onProgress&&!(done%25))onProgress(done,ids.length);});});},Promise.resolve());}).then(function(){
     // seri: kısa aralık ve benzerlik; iz yoksa yalnız 60 saniye
     var groups=[];
     pool.forEach(function(p,i){
@@ -2684,7 +2697,7 @@ function poolSuggestions(sid,d){
       var sc=[];
       Object.keys(cand).forEach(function(jid){
         var vis=0;
-        g.ids.forEach(function(pid){refs[jid].forEach(function(r){var s=fpSim(FP[pid],FP[r.id]);if(s>vis)vis=s;});});
+        g.ids.forEach(function(pid){var fa=FP[pid];if(!fa)return;refs[jid].forEach(function(r){var fb=FP[r.id];if(!fb)return;var s=fpSim(fa,fb);if(s>vis)vis=s;});});
         var near=0;
         sameDay.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=10)near=Math.max(near,0.15*(1-m/10));}});
         marks.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=30)near=Math.max(near,0.1*(1-m/30));}});
@@ -2702,12 +2715,12 @@ function poolSuggestions(sid,d){
 function sortPage(sid,d){
   var n=poolOf(sid,d).length;
   setTimeout(function(){fillSort(sid,d);},0);
-  return shell('<div class="card pad"><p class="hint">Havuzdaki '+n+' fotoğraf seri halinde gruplandı. Doğru işe dokunun, gruptaki bütün fotoğraflar o işe gider. Öneriler işlere attığınız fotoğraflardan öğrenir; kullandıkça isabet artar.</p></div><div id="sortbox"><p class="hint">Öneriler hazırlanıyor…</p></div>',
+  return shell('<div class="card pad"><p class="hint">Havuzdaki '+n+' fotoğraf seri halinde gruplandı. Doğru işe dokunun, gruptaki bütün fotoğraflar o işe gider. Öneriler iki gemide işlere attığınız bütün fotoğraflardan öğrenir; kullandıkça isabet artar.</p></div><div id="sortbox"><p class="hint">Öneriler hazırlanıyor…</p></div>',
     "cal",backHead("#/day/"+d,"Fotoğrafları dağıt",ship(sid).name+" · "+fmtShort(d)));
 }
 function fillSort(sid,d){
   var box=document.getElementById("sortbox");if(!box)return;
-  poolSuggestions(sid,d).then(function(groups){
+  poolSuggestions(sid,d,function(i,n){var b=document.getElementById("sortbox");if(b&&n>60)b.innerHTML='<p class="hint">Öneriler hazırlanıyor… '+i+' / '+n+' fotoğraf. İlk seferde uzun sürer, sonra hızlanır.</p>';}).then(function(groups){
     box=document.getElementById("sortbox");if(!box||route()[0]!=="dagit")return;
     if(!groups.length){box.innerHTML='<p class="empty">Havuz boş. Bütün fotoğraflar işlerine dağıtıldı.</p><a class="btn primary wide" href="#/day/'+d+'">Güne dön</a>';return;}
     box.innerHTML=groups.map(function(g,gi){
