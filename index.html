@@ -254,7 +254,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.10";
+var APP_VER="2.11";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -666,7 +666,7 @@ function enIsPluralWord(w){
   return w.length>3&&/s$/.test(w)&&!/(ss|us|is|as|os)$/.test(w);
 }
 // Eylem bildiren son kelimeler: bunlarla biten ifadeye "work" eklenmez
-var EN_ACTION_NOUN=/^(test|tests|testing|trial|trials|measurement|measurements|inspection|inspections|survey|surveys|check|checks|calibration|calibrations|reading|readings|works?|installation|installations|application|maintenance|overhaul|overhauls|renewal|renewals|removal|repair|repairs|modification|modifications|transfer|preparation|replacement|service|treatment|operation|connection|connections|disconnection|access|paint|coat|montage|rework|update)$/i;
+var EN_ACTION_NOUN=/^(test|tests|testing|trial|trials|measurement|measurements|inspection|inspections|survey|surveys|check|checks|calibration|calibrations|reading|readings|works?|installation|installations|application|maintenance|overhaul|overhauls|renewal|renewals|removal|repair|repairs|modification|modifications|transfer|preparation|replacement|service|treatment|operation|connection|connections|disconnection|access|paint|coat|montage|rework|update|assembly|reassembly)$/i;
 var EN_NOUN_ING=/^(coupling|couplings|bearing|bearings|ring|rings|spring|springs|wing|wings|ceiling|ceilings|grating|gratings|piping|casing|casings|railing|railings|string|fairing|flooring|building|housing|housings|landing|mooring|sling|slings|lining|linings|bushing|bushings|fitting|fittings|thing|tubing|wiring|sheathing|engineering)$/i;
 var EN_PARTICLE=/^(up|in|out|back|down|off|on)$/i;
 function enHeadWord(part){
@@ -700,7 +700,10 @@ function enActivityPhrase(loc,activity){
   if(L&&a){
     var lw=L.toLocaleLowerCase("en").split(/\s+/),aw=a.split(/\s+/);
     for(var n=Math.min(lw.length,aw.length-1);n>0;n--){
-      if(lw.slice(lw.length-n).join(" ")===aw.slice(0,n).join(" ").toLocaleLowerCase("en")){a=aw.slice(n).join(" ");break;}
+      if(lw.slice(lw.length-n).join(" ")===aw.slice(0,n).join(" ").toLocaleLowerCase("en")){
+        if(/^(and|&|,)/i.test(aw[n]||""))break;   // "coupling and oil pipe dismounting" bölünmez
+        a=aw.slice(n).join(" ");break;
+      }
     }
   }
   var out=[L,a].filter(function(x){return x;}).join(" ").replace(/\s+/g," ").trim();
@@ -728,9 +731,35 @@ function enPhraseFor(kind,plural,isTest){
   var pair=m[kind]||m.ongoing;
   return plural?pair[1]:pair[0];
 }
+// ["a","b","c"] -> "a, b and c"
+function enList(a){return a.length>2?a.slice(0,-1).join(", ")+" and "+a[a.length-1]:a.join(" and ");}
+function enPlur(w){return /s$/i.test(w)?w:w+"s";}
+// Numaralı aynı adlar tek ada iner (2.11):
+// "No:1 unit dismantling" + "No:2 unit dismantling" -> "No:1 and 2 units dismantling"
+// "engine room fan No:1" + "engine room fan No:3" -> "engine room fans No:1 and 3"
+var EN_NO=/^(.*?)\b(no[:.]?\s*)(\d+)\b\s*(.*)$/i;
+function collapseNumbered(low){
+  var out=[],idx={};
+  low.forEach(function(n){
+    var m=EN_NO.exec(n);
+    if(!m){out.push({t:n});return;}
+    var key=m[1].trim()+"|"+m[4].trim(),g=idx[key];
+    if(!g){g=idx[key]={p:m[1].trim(),no:m[2].replace(/\s+$/,""),s:m[4].trim(),nums:[],first:n};out.push(g);}
+    if(g.nums.indexOf(m[3])<0)g.nums.push(m[3]);
+  });
+  return out.map(function(g){
+    if(g.t!=null)return g.t;
+    if(g.nums.length===1)return g.first;   // tek numara olduğu gibi kalır
+    var p=g.p,s=g.s,nums=g.nums.slice().sort(function(a,b){return a-b;});
+    if(p){var pw=p.split(" ");pw[pw.length-1]=enPlur(pw[pw.length-1]);p=pw.join(" ");}
+    else if(s){var sw=s.split(" ");sw[0]=enPlur(sw[0]);s=sw.join(" ");}
+    var no=/[a-z]$/i.test(g.no)?g.no+" ":g.no;
+    return [p,no+enList(nums),s].filter(function(x){return x;}).join(" ");
+  });
+}
 // ["First coat painting","Second coat painting"] -> "first coat and second coat painting"
 function mergeStageNames(names){
-  var low=(names||[]).map(enLower).filter(function(x){return x;});
+  var low=collapseNumbered((names||[]).map(enLower).filter(function(x){return x;}));
   if(!low.length)return "";
   if(low.length===1)return low[0];
   var split=low.map(function(n){return n.split(" ");});
@@ -739,9 +768,9 @@ function mergeStageNames(names){
   if(share){
     var heads=split.map(function(a){return a.slice(0,a.length-1).join(" ");});
     if(/^(test|inspection|measurement)$/.test(last))last+="s";   // "air and hydrostatic tests"
-    return heads.join(" and ")+" "+last;   // ortak son kelime bir kez yazılır
+    return enList(heads)+" "+last;   // ortak son kelime bir kez yazılır; üç ve fazlası virgülle
   }
-  return low.length>2?low.slice(0,-1).join(", ")+" and "+low[low.length-1]:low.join(" and ");
+  return enList(low);
 }
 
 function downloadBlob(filename,blob){
@@ -1077,6 +1106,35 @@ function activeEntries(it,d){
     return e.status==="devam"||e.status==="started";
   });
 }
+// 2.11: aynı eylemle biten iki ve fazla aşama kendi cümlesini kurar
+// ("valve rocker, cylinder head and piston dismounting …" ayrı, "… renewing …" ayrı); tek kalanlar birlikte yazılır.
+// Dönüş: [[adlar, 0 iş / 1 test, tek eylem mi], …] aşama sırasıyla
+function stageChunks(names){
+  var tests=names.filter(function(n){var w=enHeadWord(enLower(n));return EN_SELF_NOUN.test(w)&&!/^works?$/i.test(w);});
+  var works=names.filter(function(n){return tests.indexOf(n)<0;});
+  var chunks=[];
+  [works,tests].forEach(function(grp,gi){
+    var by={},order=[],used={};
+    grp.forEach(function(n){var k=enHeadWord(enLower(n)).toLowerCase();if(!by[k]){by[k]=[];order.push(k);}by[k].push(n);});
+    // yalnız eylem kelimesiyle (dismounting, renewing, measurement …) biten ve "and" içermeyen adlar ayrılır
+    order.forEach(function(k){
+      var ok=by[k].length>1&&enIsAction(k)&&!by[k].some(function(n){return /\band\b|&|,/i.test(n);});
+      if(ok){chunks.push([by[k],gi,1]);by[k].forEach(function(n){used[n]=1;});}
+    });
+    var single=grp.filter(function(n){return !used[n];});   // kalanlar ilk sıralarıyla
+    if(single.length)chunks.push([single,gi,0]);
+  });
+  // cümleler aşama sırasını izler: her parça ilk aşamasının yerinde yazılır
+  chunks.sort(function(a,b){return a[1]-b[1]||names.indexOf(a[0][0])-names.indexOf(b[0][0]);});
+  return chunks;
+}
+// Rapor satırı sayısı: tek eylemde toplanan aşamalar bir satır sayılır
+function stageLineCount(entries){
+  var by={tamam:[],devam:[],started:[]},n=0;
+  entries.forEach(function(e){if(by[e.status])by[e.status].push(e.name.trim());});
+  Object.keys(by).forEach(function(k){if(by[k].length)stageChunks(by[k]).forEach(function(c){n+=c[2]?1:c[0].length;});});
+  return n;
+}
 function itemStageSentences(it,d,withLoc,mainKind){
   var groups={tamam:[],devam:[],started:[]};
   var total=it.entries.filter(function(e){return (e.name||"").trim();}).length;
@@ -1085,9 +1143,8 @@ function itemStageSentences(it,d,withLoc,mainKind){
   [["tamam","completed"],["devam","ongoing"],["started","commenced"]].forEach(function(pair){
     var names=groups[pair[0]];if(!names.length)return;
     if(mainKind===pair[1]&&names.length>=total)return;
-    var tests=names.filter(function(n){var w=enHeadWord(enLower(n));return EN_SELF_NOUN.test(w)&&!/^works?$/i.test(w);});
-    var works=names.filter(function(n){return tests.indexOf(n)<0;});
-    [works,tests].forEach(function(grp,gi){
+    var chunks=stageChunks(names);
+    chunks.forEach(function(c){var grp=c[0],gi=c[1],one=c[2];
       if(!grp.length)return;
       var text;
       // "and" içeren adlar yan yana gelirse aradakiler virgüle döner, yalnız sondakinden önce "and" kalır
@@ -1096,7 +1153,8 @@ function itemStageSentences(it,d,withLoc,mainKind){
         text=bits.slice(0,-1).join(", ")+" and "+bits[bits.length-1];
       }else text=mergeStageNames(grp);
       var ph=enActivityPhrase(locUsed?"":it.job,text);locUsed=true;
-      var plural=ph.plural||grp.length>1;
+      // tek eylemde toplanan adlar tek iş sayılır: "valve rocker and cylinder head dismounting has been completed"
+      var plural=one?ph.plural:(ph.plural||grp.length>1);
       if(ph.text)out.push(ph.text+" "+enPhraseFor(pair[1],plural,gi===1||ph.test)+".");
     });
   });
@@ -1112,7 +1170,7 @@ function autoLine(j,d){
   function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
   var act=activeEntries(it,d);
   var grouped=jobStages(j).some(function(s){return s.g;});
-  var tooMany=!grouped&&act.length>MAX_STAGE_LINES;
+  var tooMany=!grouped&&stageLineCount(act)>MAX_STAGE_LINES;
   var general=GENERAL_TITLE.test((it.title||"").trim())||!(it.title||"").trim();
   if(kind==="completed"||kind==="waiting"||tooMany||!act.length){
     add(itemMainSentence(it,kind));
