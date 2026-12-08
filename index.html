@@ -254,7 +254,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.11";
+var APP_VER="2.12";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1128,19 +1128,12 @@ function stageChunks(names){
   chunks.sort(function(a,b){return a[1]-b[1]||names.indexOf(a[0][0])-names.indexOf(b[0][0]);});
   return chunks;
 }
-// Rapor satırı sayısı: tek eylemde toplanan aşamalar bir satır sayılır
-function stageLineCount(entries){
-  var by={tamam:[],devam:[],started:[]},n=0;
-  entries.forEach(function(e){if(by[e.status])by[e.status].push(e.name.trim());});
-  Object.keys(by).forEach(function(k){if(by[k].length)stageChunks(by[k]).forEach(function(c){n+=c[2]?1:c[0].length;});});
-  return n;
-}
 function itemStageSentences(it,d,withLoc,mainKind){
   var groups={tamam:[],devam:[],started:[]};
   var total=it.entries.filter(function(e){return (e.name||"").trim();}).length;
   activeEntries(it,d).forEach(function(e){groups[e.status].push(e.name.trim());});
   var out=[],locUsed=!withLoc;
-  [["tamam","completed"],["devam","ongoing"],["started","commenced"]].forEach(function(pair){
+  [["started","commenced"],["devam","ongoing"],["tamam","completed"]].forEach(function(pair){
     var names=groups[pair[0]];if(!names.length)return;
     if(mainKind===pair[1]&&names.length>=total)return;
     var chunks=stageChunks(names);
@@ -1163,16 +1156,17 @@ function itemStageSentences(it,d,withLoc,mainKind){
 // Genel başlıkla ("Maintenance", "Overhaul" …) başlık cümlesi kurulmaz, cümle aşamalardan kurulur
 var GENERAL_TITLE=/^(maintenance|service|overhaul|overhauls|repair|upgrade works|installation|survey and maintenance|inspection and maintenance|steel works|pipe works|works|modification|access|operation|unit overhauls)$/i;
 // Rapor aşaması olmayan işte aynı gün bundan çok aşama ilerlerse aşamalar sayılmaz, başlık cümlesi yazılır
-var MAX_STAGE_LINES=4;
 function autoLine(j,d){
   var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={};
   if(kind==="planned")return limitSentences(j,d).join(" ");
   function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
   var act=activeEntries(it,d);
-  var grouped=jobStages(j).some(function(s){return s.g;});
-  var tooMany=!grouped&&stageLineCount(act)>MAX_STAGE_LINES;
+  // 2.12: aşama sayısı ne olursa olsun aşamalar yazılır; sıra başladı, devam ediyor, tamamlandı
   var general=GENERAL_TITLE.test((it.title||"").trim())||!(it.title||"").trim();
-  if(kind==="completed"||kind==="waiting"||tooMany||!act.length){
+  if(kind==="completed"&&act.length){
+    add(itemMainSentence(it,kind));
+    itemStageSentences(it,d,false,kind).forEach(add);   // iş bittiği gün tamamlanan aşamalar da yazılır
+  }else if(kind==="completed"||kind==="waiting"||!act.length){
     add(itemMainSentence(it,kind));
   }else if(general){
     itemStageSentences(it,d,true,"").forEach(add);
