@@ -257,7 +257,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.14";
+var APP_VER="2.15";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -558,8 +558,9 @@ function builtinStages(j){
   if(t==="rudder"){
     var last=idxOf(st,/Carrier Bearing Initial Clearance/i),neck=choice(j.id,"neck"),car=choice(j.id,"carrier"),out=[];
     st.forEach(function(s,i){
-      var key=i<=last||/Drain Plug, IWS Plug|Vacuum Test/i.test(s.n)?"":/Tiller|Carrier Bearing/i.test(s.n)?"c":"n";
-      var v=key==="c"?car:key==="n"?neck:"out";
+      // 2.15: dümen dairesi güverte yaması iki yatak işinin de ortak aşamasıdır; biri sınır dışıysa açılır
+      var key=i<=last||/Drain Plug, IWS Plug|Vacuum Test/i.test(s.n)?"":/Steering Gear Room Patch/i.test(s.n)?"a":/Tiller|Carrier Bearing/i.test(s.n)?"c":"n";
+      var v=key==="c"?car:key==="n"?neck:key==="a"?(neck==="out"||car==="out"?"out":neck&&car?"in":""):"out";
       if(v==="in")return;
       // yalnız carrier bearing değişiyorsa blade indirilmez
       if(neck==="in"&&s.g){
