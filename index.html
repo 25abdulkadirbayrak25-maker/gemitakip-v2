@@ -258,13 +258,15 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 .ph.sel .tick{background:#16a34a;color:#fff;border-color:#fff;transform:scale(1.1)}
 .ph.sel::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:900;color:#fff;background:rgba(22,163,74,.38);text-shadow:0 2px 6px rgba(0,0,0,.45);pointer-events:none;z-index:1}
 #viewer .vrot{position:absolute;right:68px;top:calc(12px + env(safe-area-inset-top));min-height:40px}
+
+.mk.plan{border-color:#2563eb;color:#2563eb;font-size:11px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.17";
+var APP_VER="2.18";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -389,6 +391,7 @@ function firstActivity(jid){
 }
 function combine(list){
   if(!list.length)return "none";
+  list=list.map(function(s){return s==="plan"?"none":s;});   // 2.18: Planlandı başlamamış sayılır
   var all=function(v){return list.every(function(s){return s===v;});};
   var any=function(v){return list.indexOf(v)>=0;};
   if(all("tamam"))return "tamam";
@@ -479,7 +482,7 @@ function parseStages(text,old){
     // aynı satırdaki adın yazımı değiştirildiyse aynı aşama sayılır
     if(!p&&old.length===names.length&&old[idx]&&!newSet[norm(old[idx].n)])p=old[idx];
     var base=p?p.id:"a"+hashStr(norm(n)),id=base,i=2;while(seen[id])id=base+"_"+(i++);seen[id]=1;
-    var o={id:id,n:n};if(p&&p.l)o.l=p.l;if(p&&p.g)o.g=p.g;if(p&&p.when)o.when=p.when;if(p&&p.after)o.after=p.after;return o;
+    var o={id:id,n:n};if(p&&p.l)o.l=p.l;if(p&&p.g)o.g=p.g;if(p&&p.when)o.when=p.when;if(p&&p.after)o.after=p.after;if(p&&p.man)o.man=1;return o;
   });
 }
 function jobData(j){var d=Object.assign({},j);delete d.id;delete d._k;return d;}
@@ -1077,7 +1080,7 @@ function downloadDocx(filename,dx){downloadBlob(filename,buildDocxBlob(dx));}
 var KIND={commenced:{en:"Started",tr:"Başladı",c:"#7c3aed"},ongoing:{en:"Ongoing",tr:"Devam ediyor",c:"#1d4ed8"},
   completed:{en:"Completed",tr:"Tamamlandı",c:"#15803d"},waiting:{en:"Waiting",tr:"Beklemede",c:"#b91c1c"},planned:{en:"Planned",tr:"Planlandı",c:"#475569"}};
 var KIND_ORDER=["commenced","ongoing","completed","waiting","planned"];
-var EN_STAGE={none:"Not started",started:"Started",devam:"Ongoing",bekleme:"On hold",tamam:"Completed"};
+var EN_STAGE={none:"Not started",plan:"Planned",started:"Started",devam:"Ongoing",bekleme:"On hold",tamam:"Completed"};
 function docxFont(){var s=get("cfg:font");return (s&&s.v)||"DFDS";}
 
 // Rapora giren aşamalar: iş listesinde "rapor aşaması" grubu varsa ayrıntılı aşamalar o başlıkta toplanır
@@ -1191,7 +1194,19 @@ function autoLine(j,d){
   limitSentences(j,d).forEach(add);
   return parts.join(" ");
 }
+// 2.18: Planlandı işaretli aşamalar yarınki plana yazılır: "PS Reduction Gear top cover dismounting will be started."
+function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stageReportName(j,s);});}
 function autoPlan(j,d){
+  var pl=plannedStages(j,d);
+  if(pl.length){
+    var out=[],first=true;
+    if(dayEntry(j.id,d).tom==="bitecek"){var q=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(q.text){out.push(q.text+" will be completed.");first=false;}}
+    stageChunks(pl).forEach(function(c){
+      var grp=c[0],ph=enActivityPhrase(first?(j.loc||""):"",mergeStageNames(grp));first=false;
+      if(ph.text)out.push(ph.text+" will be "+(c[1]?"carried out":"started")+".");
+    });
+    if(out.length)return out.join(" ");
+  }
   var ph=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(!ph.text)return "";
   var k=kindAt(j,d);
   var word=dayEntry(j.id,d).tom==="bitecek"?"completed":(k==="planned"?"started":"ongoing");
@@ -1848,6 +1863,7 @@ function staleJobs(sid,list){
 }
 // Excel'den düşen kayıtsız iş silinir; Excel'e geri yazılırsa yeniden alınır
 function autoRemove(jid){var k="j:"+jid,r=DB.r[k];if(!r||r.x)return;put(k,Object.assign({},r.d,{autoGone:1}));del(k);}
+function stageHasData(jid,sid){var pre="t:"+jid+":"+sid+":";return Object.keys(DB.r).some(function(k){return k.indexOf(pre)===0&&!DB.r[k].x;});}
 // İşte hiç kayıt var mı: aşama durumu, bekleme, gün kaydı, not, koşul seçimi, fotoğraf
 function jobHasData(jid){
   if((index().ph[jid]||[]).length)return true;
@@ -1866,6 +1882,16 @@ function importJobs(sid,list){
     if(rec&&rec.x&&!(rec.d&&rec.d.autoGone))return;   // elle silinen iş geri gelmesin; Excel'den düştüğü için silinen geri gelir
     var old=get("j:"+id),data=Object.assign({},old||{},x,{s:sid,o:i+1});
     // uygulamada elle eklenen başlık ve koşullar yeniden almada korunur
+    // 2.18: uygulamada eklenen ya da kaydı olan aşama listede yoksa silinmez, önceki aşamasının arkasında kalır
+    if(old&&old.stages){
+      var nids={};data.stages.forEach(function(s){nids[s.id]=1;});
+      var keepS=old.stages.filter(function(s){return !nids[s.id]&&(s.man||stageHasData(id,s.id));});
+      keepS.forEach(function(s){
+        var oi=old.stages.indexOf(s),at=0;
+        for(var k=oi-1;k>=0;k--){var pi=-1;data.stages.forEach(function(x,xi){if(x.id===old.stages[k].id)pi=xi;});if(pi>=0){at=pi+1;break;}}
+        data.stages.splice(at,0,Object.assign({},s));
+      });
+    }
     if(old)data.stages=data.stages.map(function(s){
       var p=(old.stages||[]).filter(function(y){return y.id===s.id;})[0];if(!p)return s;
       var m=Object.assign({},s);if(p.when)m.when=p.when;if(p.after)m.after=p.after;if(!m.g&&p.g)m.g=p.g;return m;
@@ -1881,7 +1907,7 @@ var UI=Object.assign({ship:"all",month:null,repShip:"all",repStages:false},lsGet
 function uiSet(o){Object.assign(UI,o);lsSet(K_UI,UI);}
 var VIEW={sel:{},q:"",lq:"",lf:"all",open:{},stab:"photos",dq:"",dqDay:"",back:"",pendingRender:false};
 var ACT={},CHG={};
-var ST_TR={none:"Başlamadı",started:"Başladı",devam:"Devam ediyor",bekleme:"Beklemede",tamam:"Tamamlandı"};
+var ST_TR={none:"Başlamadı",plan:"Planlandı",started:"Başladı",devam:"Devam ediyor",bekleme:"Beklemede",tamam:"Tamamlandı"};
 function $(s){return document.querySelector(s);}
 var ICON={
   cal:'<path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
@@ -1903,7 +1929,7 @@ function rerenderSafe(){if(typing()||$("#modal"))VIEW.pendingRender=true;else re
 document.addEventListener("focusout",function(){setTimeout(function(){if(VIEW.pendingRender&&!typing()&&!$("#modal")){VIEW.pendingRender=false;render(true);}},200);});
 
 function shipChip(sid){return '<span class="shipchip" style="--c:'+ship(sid).color+'">'+esc(ship(sid).name)+'</span>';}
-function statusPill(k,label){var m={planlandi:"planned",soon:"soon",started:"commenced",devam:"ongoing",bekleme:"waiting",tamam:"completed",none:"soon"};k=m[k]||k;
+function statusPill(k,label){var m={plan:"planned",planlandi:"planned",soon:"soon",started:"commenced",devam:"ongoing",bekleme:"waiting",tamam:"completed",none:"soon"};k=m[k]||k;
   return '<span class="pill '+k+'">'+(label||(KIND[k]?KIND[k].tr:"Sırada"))+'</span>';}
 function shell(body,tab,head){
   var tabs=[["cal","#/cal","Takvim","cal"],["list","#/list","İş listesi","list"],["search","#/search","Ara","search"],["set","#/set","Ayarlar","gear"]];
@@ -2199,6 +2225,8 @@ ACT.savejob=function(el){
   var prev=old?old.stages:src?src.stages:stagesForTitle(title,sid);
   var data={s:sid,loc:loc,title:title,bolum:$("#f-bolum").value.trim(),proje:$("#f-proje").value.trim(),resp:$("#f-resp").value.trim(),note:$("#f-note").value.trim(),stages:parseStages($("#f-stages").value,prev)};
   data.stages.forEach(function(s){delete s.l;});
+  // 2.18: listeden gelen işe uygulamada eklenen aşama işaretlenir; yeni liste alınınca silinmez
+  if(old&&old.o!=null&&old.o<100000){var had={};(old.stages||[]).forEach(function(s){had[s.id]=1;});data.stages.forEach(function(s){if(!had[s.id])s.man=1;});}
   data.limit=applyLimits(data.stages,$("#f-limit").value).join("\n");
   var jid=old?old.id:genId("j");
   if(!old&&prev&&prev.q)data.q=prev.q;
@@ -2828,13 +2856,13 @@ function cardGroups(j,d){
     g.done=g.parts.filter(function(p){return p.st==="tamam";}).length;
     var c=combine(g.parts.map(function(p){return p.st;}));
     g.parts.forEach(function(p){p.locked=lockedAt(j,p.s,d);});
-    g.state=g.parts.every(function(p){return p.locked;})?"locked":c==="tamam"||c==="none"||c==="bekleme"||c==="started"?c:"devam";
+    g.state=g.parts.every(function(p){return p.locked;})?"locked":g.parts.every(function(p){return p.st==="plan";})?"plan":c==="tamam"||c==="none"||c==="bekleme"||c==="started"?c:"devam";
   });
   return out;
 }
-function mark(state){return '<span class="mk '+state+'" aria-hidden="true">'+(state==="tamam"?"✓":state==="started"?"▶":state==="devam"?"◐":state==="bekleme"?"❚❚":state==="locked"?"🔒":"")+'</span>';}
+function mark(state){return '<span class="mk '+state+'" aria-hidden="true">'+(state==="tamam"?"✓":state==="started"?"▶":state==="devam"?"◐":state==="bekleme"?"❚❚":state==="locked"?"🔒":state==="plan"?"◷":"")+'</span>';}
 // Aşamanın simgesine basınca durum seçenekleri açılır
-var TOOLS=[["none","Başlamadı"],["started","Başladı"],["devam","Devam ediyor"],["bekleme","Beklemede"],["tamam","Tamamlandı"]];
+var TOOLS=[["none","Başlamadı"],["plan","Planlandı"],["started","Başladı"],["devam","Devam ediyor"],["bekleme","Beklemede"],["tamam","Tamamlandı"]];
 function statusMenu(anchor,title,current,pick){
   var r=anchor.getBoundingClientRect();
   modal('<p class="pop-t" lang="en">'+esc(title)+'</p>'+TOOLS.map(function(t){return '<button class="pop-o'+(current===t[0]?" on":"")+'" data-m="'+t[0]+'">'+mark(t[0])+'<span>'+t[1]+'</span></button>';}).join(""),function(v){if(v)pick(v);});
