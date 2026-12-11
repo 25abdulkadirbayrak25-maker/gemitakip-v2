@@ -268,7 +268,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.19";
+var APP_VER="2.20";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2314,7 +2314,8 @@ function reportPage(d){
       box("Work done within the last 24 hours",done,"rep",reportLine)+box("Work planned for the next 24 hours",plan,"plan",planLine)+'</section>';
   });
   body+='<label class="check"><input type="checkbox" data-c="repstages"'+(UI.repStages?" checked":"")+'> Sona aşama ve tarih tablosunu ekle (Stage Progress Record)</label><div id="repwarn"></div>'+
-    '<button class="btn primary wide" data-a="word" data-d="'+d+'" data-mode="download">Word raporunu indir</button><button class="btn wide" data-a="word" data-d="'+d+'" data-mode="share">Paylaş</button>';
+    '<button class="btn primary wide" data-a="word" data-d="'+d+'" data-mode="download">Word raporunu indir</button><button class="btn wide" data-a="word" data-d="'+d+'" data-mode="share">Paylaş</button>'+
+    '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>';
   setTimeout(function(){
     missingLocal().then(function(m){
       var ids=reportPhotoIds(sids,d).filter(function(i){return m.indexOf(i)>=0;}),el=$("#repwarn");
@@ -2326,6 +2327,26 @@ function reportPage(d){
 ACT.repship=function(el){uiSet({repShip:el.dataset.v});render(true);};
 CHG.repstages=function(el){uiSet({repStages:el.checked});};
 ACT["dl-report"]=function(el){toast("İndiriliyor…");downloadPhotos(el.dataset.ids.split(",")).then(function(){render(true);}).catch(function(e){toast(e.message);});};
+/* 2.20: günün fotoğrafları tek zip dosyası. Ad: rapor sırası, yer, iş, sıra. Ör. "03 PS Reduction Gear - Maintenance - 2.jpg" */
+function zipName(t){return String(t||"").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90);}
+ACT.phzip=function(el){
+  var d=el.dataset.d,sid=reportSids()[0],rep=reportJobs(sid,d),seen={},list=[];
+  rep.forEach(function(j){seen[j.id]=1;});
+  var jobs=rep.concat(dayJobs(sid,d).filter(function(j){return !seen[j.id];}));
+  jobs.forEach(function(j,i){
+    var ph=photosOf(j.id).filter(function(p){return p.d===d;});
+    ph.forEach(function(p,k){list.push({id:p.id,name:zipName((i<9?"0":"")+(i+1)+" "+(j.loc||"")+" - "+jobTitle(j))+(ph.length>1?" - "+(k+1):"")+".jpg"});});
+  });
+  poolOf(sid,d).forEach(function(p,k){list.push({id:p.id,name:"Havuz - "+(k+1)+".jpg"});});
+  if(!list.length){toast("Bu gün için fotoğraf yok");return;}
+  toast(list.length+" fotoğraf hazırlanıyor…");
+  var files=[],miss=0;
+  list.reduce(function(pr,x){return pr.then(function(){return fullForOutput(x.id).then(function(u){if(!u){miss++;return;}files.push({name:x.name,data:b64ToBytes(u.split(",")[1])});});});},Promise.resolve()).then(function(){
+    if(!files.length){toast("Fotoğraflar bu cihazda yok; önce indirin");return;}
+    downloadBlob(zipName(ship(sid).name+" - Photos - "+d)+".zip",makeZip(files));
+    toast(files.length+" fotoğraf indirildi"+(miss?" · "+miss+" tanesi cihazda yok":""));
+  }).catch(function(e){toast("Zip oluşturulamadı: "+e.message);});
+};
 ACT.word=function(el){
   if(document.activeElement)document.activeElement.blur();
   var share=el.dataset.mode==="share";
