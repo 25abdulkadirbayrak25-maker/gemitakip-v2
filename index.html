@@ -251,13 +251,20 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 
 /* 2.13 fotoğraf dağıtma */
 .sortg{display:grid;gap:8px}.sorth{display:flex;justify-content:space-between;align-items:baseline}.sorth small{color:#64748b}
+
+/* 2.16a seçim işareti daha belirgin; çevirme düğmesi */
+.ph{overflow:hidden;border-radius:8px}
+.ph .tick{width:34px;height:34px;font-size:18px;line-height:1;color:rgba(255,255,255,.55);background:rgba(11,31,51,.45);box-shadow:0 1px 3px rgba(0,0,0,.4);z-index:2}
+.ph.sel .tick{background:#16a34a;color:#fff;border-color:#fff;transform:scale(1.1)}
+.ph.sel::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:900;color:#fff;background:rgba(22,163,74,.38);text-shadow:0 2px 6px rgba(0,0,0,.45);pointer-events:none;z-index:1}
+#viewer .vrot{position:absolute;right:68px;top:calc(12px + env(safe-area-inset-top));min-height:40px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.16";
+var APP_VER="2.17";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1289,7 +1296,7 @@ function reportPhotoIds(sids,d){
 // Döner: {blob, name, missing}
 function buildReport(sids,d,opt){
   var ids=reportPhotoIds(sids,d),photos={},missing=0;
-  return Promise.all(ids.map(function(id){return idbGet("full",id).then(function(u){if(u)photos[id]=u;else missing++;});})).then(function(){
+  return Promise.all(ids.map(function(id){return fullForOutput(id).then(function(u){if(u)photos[id]=u;else missing++;});})).then(function(){
     var dx=dxNew();dx.footer={en:true};dxPara._bm=0;
     sids.forEach(function(sid,i){dxShipReport(dx,sid,d,photos,opt||{},i===0);});
     var nm=sids.map(function(s){return ship(s).name;}).join(" and ").replace(/[^\wğüşıöçĞÜŞİÖÇ .-]+/g," ").trim();
@@ -1399,12 +1406,28 @@ function dataUrlToBlob(u){
 function blobToDataUrl(b){return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(fr.result);};fr.onerror=rej;fr.readAsDataURL(b);});}
 // Ekrandaki küçük resimleri görünür oldukça doldurur; tam boy yalnızca dokununca yüklenir
 var THUMB_OBS=null;
+/* 2.16a: 90 derece çevirme. Kayıtta p.rot (0, 90, 180, 270) tutulur; cihazdaki ve Drive'daki dosya özgün kalır.
+   Küçük resim ve görüntüleyici CSS ile döner; rapor ve paylaşım için resim burada döndürülür. */
+function rotOf(id){var p=get("p:"+id);return (((p&&p.rot)||0)%360+360)%360;}
+function rotStyle(id){var r=rotOf(id);return r?"transform:rotate("+r+"deg)":"";}
+function fullForOutput(id){
+  return idbGet("full",id).then(function(u){
+    var r=rotOf(id);if(!u||!r)return u;
+    return loadImage(dataUrlToBlob(u)).then(function(img){
+      var w=img.width,h=img.height,side=r%180!==0,cv=document.createElement("canvas");
+      cv.width=side?h:w;cv.height=side?w:h;
+      var g=cv.getContext("2d");g.translate(cv.width/2,cv.height/2);g.rotate(r*Math.PI/180);g.drawImage(img,-w/2,-h/2);
+      if(img.close)img.close();
+      return cv.toDataURL("image/jpeg",0.85);
+    }).catch(function(){return u;});
+  });
+}
 function paintThumbs(){
   if(THUMB_OBS)THUMB_OBS.disconnect();
   function fill(el){
     var id=el.getAttribute("data-th");
     idbGet("thumb",id).then(function(u){
-      if(u){el.style.backgroundImage="url("+u+")";el.classList.remove("remote");}
+      if(u){el.style.backgroundImage="url("+u+")";el.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";el.classList.remove("remote");}
       else el.classList.add("remote");
     }).catch(function(){});
   }
@@ -1988,8 +2011,8 @@ function photoGrid(list,key){
   if(!list.length)return "";
   var n=list.filter(function(p){return VIEW.sel[p.id];}).length;
   return '<div class="pgrid">'+list.map(function(p){
-    return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" data-th="'+p.id+'" data-a="view" data-id="'+p.id+'" data-list="'+list.map(function(x){return x.id;}).join(",")+'" aria-label="Fotoğrafı aç"></button><button class="tick" data-a="selph" data-id="'+p.id+'" aria-label="Seç">✓</button></div>';
-  }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Taşı</button><button class="btn" data-a="datesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
+    return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-a="view" data-id="'+p.id+'" data-list="'+list.map(function(x){return x.id;}).join(",")+'" aria-label="Fotoğrafı aç"></button><button class="tick" data-a="selph" data-id="'+p.id+'" aria-label="Seç">✓</button></div>';
+  }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Taşı</button><button class="btn" data-a="rotsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Çevir</button><button class="btn" data-a="datesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
 }
 CHG.addph=function(el){
   var files=el.files;if(!files||!files.length)return;
@@ -2003,6 +2026,9 @@ CHG.addph=function(el){
 };
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
 ACT.delsel=function(el){askDeletePhotos(el.dataset.ids.split(","));};
+// 2.16a: seçili fotoğraflar saat yönünde 90 derece döner; seçim kalır ki art arda basılabilsin
+function rotatePhotos(ids){ids.forEach(function(id){var p=get("p:"+id);if(p)patch("p:"+id,{rot:(rotOf(id)+90)%360});});saveNow();}
+ACT.rotsel=function(el){rotatePhotos(el.dataset.ids.split(","));render(true);};
 // 2.16: fotoğrafın raporlandığı gün değiştirilir (ör. dün çekilen fotoğraf bugünün raporuna). İşi varsa iş o güne eklenir.
 ACT.datesel=function(el){
   var ids=el.dataset.ids.split(","),first=get("p:"+ids[0]);if(!first)return;
@@ -2054,7 +2080,7 @@ function photoCaption(id,i,n){
   return [(i+1)+" / "+n,j?j.loc||j.title:(p.s?ship(p.s).name:""),p.d?fmtShort(p.d):""].filter(Boolean).join(" · ");
 }
 function sharePhoto(id){
-  idbGet("full",id).then(function(u){
+  fullForOutput(id).then(function(u){
     if(!u){toast("Fotoğraf bu cihazda yok; önce indirin");return;}
     var p=get("p:"+id)||{},j=p.j&&job(p.j),blob=dataUrlToBlob(u);
     var name=[ship(p.s).name,j?j.loc:"",p.d,id.slice(-4)].filter(Boolean).join(" ").replace(/[^\wÇĞİÖŞÜçğıöşü .-]+/g,"")+".jpg";
@@ -2067,11 +2093,16 @@ ACT.view=function(el){
   var list=el.dataset.list.split(","),i=list.indexOf(el.dataset.id);
   closeModal();
   var o=document.createElement("div");o.id="viewer";
-  o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vshare" data-v="share">Paylaş veya indir</button>';
+  o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vrot" data-v="rot" aria-label="Çevir">⟳</button><button class="vshare" data-v="share">Paylaş veya indir</button>';
   document.body.appendChild(o);
   var img=o.querySelector("img"),msg=o.querySelector(".vmsg");
+  function fitRot(){
+    var r=rotOf(list[i]),side=r%180!==0;
+    img.style.transform=r?"rotate("+r+"deg)":"";
+    img.style.maxWidth=side?"100vh":"";img.style.maxHeight=side?"100vw":"";
+  }
   function show(){
-    var id=list[i];img.removeAttribute("src");msg.textContent=photoCaption(id,i,list.length);
+    var id=list[i];img.removeAttribute("src");msg.textContent=photoCaption(id,i,list.length);fitRot();
     idbGet("full",id).then(function(u){
       if(list[i]!==id)return;
       if(u){img.src=u;return;}
@@ -2082,6 +2113,7 @@ ACT.view=function(el){
     var b=e.target.closest("[data-v]");if(!b)return;var v=b.getAttribute("data-v");
     if(v==="close")o.remove();
     else if(v==="share")sharePhoto(list[i]);
+    else if(v==="rot"){rotatePhotos([list[i]]);fitRot();paintThumbs();}
     else if(v==="get")downloadPhotos([list[i]]).then(function(){show();paintThumbs();}).catch(function(x){toast(x.message);});
     else{i=(i+(+v)+list.length)%list.length;show();}
   });
@@ -2743,7 +2775,7 @@ function fillSort(sid,d){
     if(!groups.length){box.innerHTML='<p class="empty">Havuz boş. Bütün fotoğraflar işlerine dağıtıldı.</p><a class="btn primary wide" href="#/day/'+d+'">Güne dön</a>';return;}
     box.innerHTML=groups.map(function(g,gi){
       var key=g.ids.join(",");
-      var thumbs='<div class="pgrid">'+g.ids.map(function(id){return '<div class="ph"><button class="th" data-th="'+id+'" data-a="view" data-id="'+id+'" data-list="'+key+'" aria-label="Fotoğrafı aç"></button></div>';}).join("")+'</div>';
+      var thumbs='<div class="pgrid">'+g.ids.map(function(id){return '<div class="ph"><button class="th" style="'+rotStyle(id)+'" data-th="'+id+'" data-a="view" data-id="'+id+'" data-list="'+key+'" aria-label="Fotoğrafı aç"></button></div>';}).join("")+'</div>';
       var when=g.ts?new Date(g.ts).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"}):"";
       var chips=g.top.filter(function(t,i){return i===0||t.score>0.25;}).map(function(t,i){
         return '<button class="btn'+(i===0&&t.score>0.45?" primary":"")+' wide left" data-a="sort-to" data-ids="'+key+'" data-j="'+t.j.id+'" data-d="'+d+'"><b>'+esc(t.j.loc)+'</b>&nbsp;'+esc(t.j.title)+'</button>';
