@@ -257,7 +257,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.15";
+var APP_VER="2.16";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1989,7 +1989,7 @@ function photoGrid(list,key){
   var n=list.filter(function(p){return VIEW.sel[p.id];}).length;
   return '<div class="pgrid">'+list.map(function(p){
     return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" data-th="'+p.id+'" data-a="view" data-id="'+p.id+'" data-list="'+list.map(function(x){return x.id;}).join(",")+'" aria-label="Fotoğrafı aç"></button><button class="tick" data-a="selph" data-id="'+p.id+'" aria-label="Seç">✓</button></div>';
-  }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Taşı</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
+  }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Taşı</button><button class="btn" data-a="datesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
 }
 CHG.addph=function(el){
   var files=el.files;if(!files||!files.length)return;
@@ -2003,6 +2003,19 @@ CHG.addph=function(el){
 };
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
 ACT.delsel=function(el){askDeletePhotos(el.dataset.ids.split(","));};
+// 2.16: fotoğrafın raporlandığı gün değiştirilir (ör. dün çekilen fotoğraf bugünün raporuna). İşi varsa iş o güne eklenir.
+ACT.datesel=function(el){
+  var ids=el.dataset.ids.split(","),first=get("p:"+ids[0]);if(!first)return;
+  modal('<h3>Fotoğraf hangi günün raporuna girsin?</h3><p class="hint">Şu an: '+fmtShort(first.d)+'</p><label class="fld">Gün<input type="date" id="ph-newd" value="'+todayISO()+'"></label><button class="btn primary wide" data-m="ok">Taşı</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    if(v!=="ok")return;
+    var nd=PH_NEWD;if(!nd)return;
+    ids.forEach(function(id){var p=get("p:"+id);if(!p)return;patch("p:"+id,{d:nd});if(p.j)setDayEntry(p.j,nd,{on:true});delete VIEW.sel[id];});
+    saveNow();toast(ids.length+" fotoğraf · "+fmtShort(nd));render(true);
+  });
+};
+var PH_NEWD="";
+document.addEventListener("input",function(e){if(e.target&&e.target.id==="ph-newd")PH_NEWD=e.target.value;},true);
+document.addEventListener("click",function(e){var i=document.getElementById("ph-newd");if(i)PH_NEWD=i.value;},true);
 function askDeletePhotos(ids,after){
   var connected=drvCfg().enabled;
   modal('<h3>'+ids.length+' fotoğraf silinsin mi?</h3><p class="hint">Listeden kaldırılır. Drive\'daki kopyaya dokunulmaz.</p><button class="btn primary wide" data-m="local">Sil, Drive\'da kalsın</button>'+
@@ -2015,9 +2028,13 @@ function askDeletePhotos(ids,after){
 }
 ACT.movesel=function(el){
   var ids=el.dataset.ids.split(","),first=get("p:"+ids[0]);if(!first)return;
-  var jobs=dayJobs(first.s,first.d);
-  modal('<h3>Hangi işe taşınsın?</h3><div class="pick">'+jobs.map(function(j){return '<button class="btn wide left" data-m="'+j.id+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}).join("")+'</div>'+
-    (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<button class="btn wide" data-m="_pool">Günün havuzuna</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+  var jobs=dayJobs(first.s,first.d),on={};jobs.forEach(function(j){on[j.id]=1;});
+  // 2.16: günün listesinde olmayan işe de taşınabilir; iş o güne eklenir
+  var rest=(index().bySid[first.s]||[]).filter(function(j){return !on[j.id];});
+  function b(j){return '<button class="btn wide left" data-m="'+j.id+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}
+  modal('<h3>Hangi işe taşınsın?</h3><div class="pick">'+jobs.map(b).join("")+'</div>'+
+    (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<details><summary>Listedeki diğer işler ('+rest.length+')</summary><div class="pick">'+rest.map(b).join("")+'</div></details>'+
+    '<button class="btn wide" data-m="_pool">Günün havuzuna</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool")setDayEntry(v,first.d,{on:true});
