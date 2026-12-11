@@ -268,7 +268,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.20";
+var APP_VER="2.21";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2337,8 +2337,18 @@ ACT.phzip=function(el){
     var ph=photosOf(j.id).filter(function(p){return p.d===d;});
     ph.forEach(function(p,k){list.push({id:p.id,name:zipName((i<9?"0":"")+(i+1)+" "+(j.loc||"")+" - "+jobTitle(j))+(ph.length>1?" - "+(k+1):"")+".jpg"});});
   });
-  poolOf(sid,d).forEach(function(p,k){list.push({id:p.id,name:"Havuz - "+(k+1)+".jpg"});});
-  if(!list.length){toast("Bu gün için fotoğraf yok");return;}
+  // 2.21: havuzdaki fotoğraflar ancak sorulup onaylanırsa girer
+  var pool=poolOf(sid,d);
+  if(!pool.length)return makePhotoZip(sid,d,list);
+  modal('<h3>Havuzdaki fotoğraflar da eklensin mi?</h3><p class="hint">Havuzda işe atanmamış '+pool.length+' fotoğraf var. Eklenirse zip içinde "Havuz" adıyla en sonda yer alır.</p>'+
+    '<button class="btn wide" data-m="no">Hayır, yalnız işlerin fotoğrafları</button><button class="btn wide" data-m="yes">Evet, havuzdakileri de ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    if(!v)return;
+    if(v==="yes")pool.forEach(function(p,k){list.push({id:p.id,name:"Havuz - "+(k+1)+".jpg"});});
+    makePhotoZip(sid,d,list);
+  });
+};
+function makePhotoZip(sid,d,list){
+  if(!list.length){toast("Bu gün için işlerde fotoğraf yok");return;}
   toast(list.length+" fotoğraf hazırlanıyor…");
   var files=[],miss=0;
   list.reduce(function(pr,x){return pr.then(function(){return fullForOutput(x.id).then(function(u){if(!u){miss++;return;}files.push({name:x.name,data:b64ToBytes(u.split(",")[1])});});});},Promise.resolve()).then(function(){
@@ -2346,7 +2356,7 @@ ACT.phzip=function(el){
     downloadBlob(zipName(ship(sid).name+" - Photos - "+d)+".zip",makeZip(files));
     toast(files.length+" fotoğraf indirildi"+(miss?" · "+miss+" tanesi cihazda yok":""));
   }).catch(function(e){toast("Zip oluşturulamadı: "+e.message);});
-};
+}
 ACT.word=function(el){
   if(document.activeElement)document.activeElement.blur();
   var share=el.dataset.mode==="share";
