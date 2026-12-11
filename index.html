@@ -260,13 +260,15 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 #viewer .vrot{position:absolute;right:68px;top:calc(12px + env(safe-area-inset-top));min-height:40px}
 
 .mk.plan{border-color:#2563eb;color:#2563eb;font-size:11px}
+
+.foldrow{display:flex;justify-content:space-between;align-items:center;gap:8px}.fold-up{min-height:36px;padding:0 12px;font-size:13px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.18";
+var APP_VER="2.19";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -348,12 +350,13 @@ function isSetup(){return SHIPS.some(function(s){return !!get("s:"+s);});}
 function activeShips(){return SHIPS.filter(function(s){return !!get("s:"+s);});}
 function index(){
   if(IX)return IX;
-  IX={jobs:{},bySid:{g1:[],g2:[]},t:{},h:{},y:{},n:{},ph:{},pool:{}};
+  IX={jobs:{},bySid:{g1:[],g2:[]},t:{},h:{},w:{},y:{},n:{},ph:{},pool:{}};
   Object.keys(DB.r).forEach(function(k){
     var r=DB.r[k];if(r.x)return;var p=k.split(":"),d=r.d;
     if(p[0]==="j"){var j=Object.assign({id:p[1]},d);IX.jobs[p[1]]=j;(IX.bySid[j.s]=IX.bySid[j.s]||[]).push(j);}
     else if(p[0]==="t"){var a=IX.t[p[1]]=IX.t[p[1]]||{};(a[p[2]]=a[p[2]]||[]).push({d:p[3],s:d.s});}
     else if(p[0]==="h"){(IX.h[p[1]]=IX.h[p[1]]||[]).push({d:p[2],h:d.h});}
+    else if(p[0]==="w"){(IX.w[p[1]]=IX.w[p[1]]||[]).push({d:p[2],v:d.v});}
     else if(p[0]==="y"){var ym=IX.y[p[1]]=IX.y[p[1]]||{};(ym[p[2]]=ym[p[2]]||{})[p[3]]=d.v;}
     else if(p[0]==="n"){(IX.n[p[1]]=IX.n[p[1]]||[]).push({d:p[2],v:d.v});}
     else if(p[0]==="p"){var ph=Object.assign({id:p[1]},d);
@@ -363,6 +366,7 @@ function index(){
   var byTs=function(a,b){return (a.ts||0)-(b.ts||0)||(a.id<b.id?-1:1);};
   Object.keys(IX.t).forEach(function(j){Object.keys(IX.t[j]).forEach(function(s){IX.t[j][s].sort(byD);});});
   Object.keys(IX.h).forEach(function(j){IX.h[j].sort(byD);});
+  Object.keys(IX.w).forEach(function(j){IX.w[j].sort(byD);});
   Object.keys(IX.n).forEach(function(j){IX.n[j].sort(byD);});
   Object.keys(IX.ph).forEach(function(j){IX.ph[j].sort(byTs);});
   Object.keys(IX.pool).forEach(function(j){IX.pool[j].sort(byTs);});
@@ -471,6 +475,14 @@ function setStage(j,stid,d,val){
   var before=stageAt(j.id,stid,addDays(d,-1)).s;
   if(val===before)del("t:"+j.id+":"+stid+":"+d);
   else put("t:"+j.id+":"+stid+":"+d,{s:val});
+}
+/* 2.19: ara ver. İşin bir aşaması bitti, sıradaki aşama günler sonra (ör. rıhtıma yanaşıldı, havuza giriş bekleniyor).
+   İşaretlendiği gün raporda normal görünür; ertesi günden yeni bir aşama işaretlenene kadar rapora ve plana girmez.
+   Döner: aranın başladığı gün ya da "". */
+function idleSince(j,d){
+  var r=lastAt(index().w[j.id],d);if(!r||!r.v)return "";
+  var t=index().t[j.id]||{},after=Object.keys(t).some(function(s){return t[s].some(function(x){return x.d>r.d&&x.d<=d;});});
+  return after?"":r.d;
 }
 function setHold(j,d,on){put("h:"+j.id+":"+d,{h:!!on});}
 function parseStages(text,old){
@@ -1215,7 +1227,9 @@ function autoPlan(j,d){
 }
 function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d);}
 function planLine(j,d){return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
-function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){return !dayEntry(j.id,d).skip;});}
+function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;var w=idleSince(j,d);return !w||w===d;});}
+// ara verilen iş yarınki plana yazılmaz
+function inPlan(j,d){return !j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
 function dateRange(j,d){
   var a=firstActivity(j.id);if(!a||a>d)a=d;
   var b=doneOn(j,d)||d;
@@ -1263,7 +1277,7 @@ function dxShipReport(dx,sid,d,photos,opt,first){
     return list.map(function(j){return {text:fn(j),group:j._k,bm:A+"sn"+jobs.indexOf(j)};}).filter(function(o){return o.text;});
   }
   dx.body+=dxSectionTable("Work done within the last 24 hours",lines(jobs.filter(function(j){return !j._only&&(j._k==="commenced"||j._k==="ongoing"||j._k==="completed");}),function(j){return reportLine(j,d);}));
-  var plan=lines(jobs.filter(function(j){return !j._only&&j._k!=="completed"&&j._k!=="waiting";}),function(j){return planLine(j,d);}).map(function(o){return {text:o.text};});
+  var plan=lines(jobs.filter(function(j){return inPlan(j,d);}),function(j){return planLine(j,d);}).map(function(o){return {text:o.text};});
   String(dayNote(sid,d).planExtra||"").split("\n").forEach(function(x){if(x.trim())plan.push({text:x.trim()});});
   dx.body+=dxSectionTable("Work planned for the next 24 hours",plan);
   var remarks=jobs.filter(function(j){return remarkAt(j.id,d);});
@@ -1403,7 +1417,8 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
   function next(){
     if(i>=list.length)return Promise.resolve({ok:ok,bad:bad,days:days});
     var f=list[i++],pd=d;if(onProgress)onProgress(i,list.length);
-    return exifDate(f).then(function(x){if(x)pd=x;return loadImage(f);}).then(function(img){
+    // 2.19: fotoğraf eklendiği güne gider; çekim tarihi yalnız saat için okunur (öneri serileri)
+    return exifDate(f).then(function(){return loadImage(f);}).then(function(img){
       var id=genId("f"),full=scaleTo(img,1000,0.8),th=scaleTo(img,240,0.7);
       return idbPut("full",id,full).then(function(){return idbPut("thumb",id,th);}).then(function(){
         var ms=EXIF_MS[f.name+"|"+f.size];delete EXIF_MS[f.name+"|"+f.size];
@@ -1869,7 +1884,7 @@ function jobHasData(jid){
   if((index().ph[jid]||[]).length)return true;
   return Object.keys(DB.r).some(function(k){
     if(DB.r[k].x)return false;
-    return ["t:","h:","y:","n:","k:"].some(function(p){return k.indexOf(p+jid+":")===0;});
+    return ["t:","h:","w:","y:","n:","k:"].some(function(p){return k.indexOf(p+jid+":")===0;});
   });
 }
 // Aynı dosya iki cihazda ya da ikinci kez alınırsa iş çoğalmaz, durumlar korunur
@@ -2152,7 +2167,8 @@ function jobPage(jid,d){
   var y=dayEntry(jid,d),k=kindAt(j,d),hold=lastAt(index().h[jid],d);
   var ph=photosOf(jid),today=ph.filter(function(p){return p.d===d;}),other=ph.filter(function(p){return p.d!==d;});
   var body='<div class="jobtop">'+shipChip(j.s)+'<small>%'+progressAt(j,d)+(j.proje?" · "+esc(j.proje):"")+(j.resp?" · "+esc(j.resp):"")+'</small></div>'+jobCard(j,d,true)+'<div class="card pad jobacts"><div class="row"><button class="btn" data-a="alldone" data-j="'+jid+'" data-d="'+d+'">Tümünü tamamla</button><a class="btn" href="#/flow/'+jid+'/'+d+'">Sürükleyerek düzenle</a></div>'+
-    '<label class="check"><input type="checkbox" data-c="hold" data-j="'+jid+'" data-d="'+d+'"'+(hold&&hold.h?" checked":"")+'> İşin tamamını beklemeye al</label></div>'+
+    '<label class="check"><input type="checkbox" data-c="hold" data-j="'+jid+'" data-d="'+d+'"'+(hold&&hold.h?" checked":"")+'> İşin tamamını beklemeye al</label>'+
+    '<label class="check"><input type="checkbox" data-c="idle" data-j="'+jid+'" data-d="'+d+'"'+(idleSince(j,d)?" checked":"")+'> Sonraki aşamaya kadar ara ver: yarından itibaren raporda görünmez, yeni aşama işaretleyince kendiliğinden döner</label></div>'+
     '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
       (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
@@ -2167,6 +2183,7 @@ function jobPage(jid,d){
   return shell(body,"cal",backHead(VIEW.back||"#/day/"+d,j.loc||j.title,fmtLong(d)));
 }
 function touchJobDay(jid,d){if(!dayEntry(jid,d).on)setDayEntry(jid,d,{on:true});}
+CHG.idle=function(el){var j=job(el.dataset.j),d=el.dataset.d;touchJobDay(j.id,d);put("w:"+j.id+":"+d,{v:el.checked});saveNow();render(true);};
 CHG.hold=function(el){var j=job(el.dataset.j);touchJobDay(j.id,el.dataset.d);setHold(j,el.dataset.d,el.checked);render(true);};
 ACT.alldone=function(el){var j=job(el.dataset.j),d=el.dataset.d;touchJobDay(j.id,d);jobStages(j).forEach(function(s){if(!s.locked&&stageAt(j.id,s.id,d).s!=="tamam")setStage(j,s.id,d,"tamam");});setHold(j,d,false);render(true);};
 CHG.line=function(el){
@@ -2283,13 +2300,14 @@ document.addEventListener("input",function(e){
 });
 
 /* ---------- Rapor ---------- */
-function reportSids(){var a=activeShips();return a.indexOf(UI.repShip)>=0?[UI.repShip]:a;}
+// 2.19: rapor her zaman tek gemi için alınır
+function reportSids(){var a=activeShips();return a.indexOf(UI.repShip)>=0?[UI.repShip]:a.indexOf(UI.ship)>=0?[UI.ship]:a.slice(0,1);}
 function reportPage(d){
   var sids=reportSids();
-  var body=seg("repship",UI.repShip,true);
+  var body=seg("repship",sids[0],false);
   sids.forEach(function(s){
     var jobs=reportJobs(s,d);
-    var done=jobs.filter(function(j){return j._k==="commenced"||j._k==="ongoing"||j._k==="completed";}),plan=jobs.filter(function(j){return j._k!=="completed"&&j._k!=="waiting";});
+    var done=jobs.filter(function(j){return j._k==="commenced"||j._k==="ongoing"||j._k==="completed";}),plan=jobs.filter(function(j){return inPlan(j,d);});
     function box(title,list,f,fn){return '<div class="paperbox"><h4>'+title+'</h4>'+(list.length?list.map(function(j){return '<textarea rows="2" lang="en" data-c="line" data-f="'+f+'" data-j="'+j.id+'" data-d="'+d+'" style="border-left-color:'+KIND[j._k].c+'" aria-label="'+esc(j.loc+" "+j.title)+'">'+esc(fn(j,d))+'</textarea>';}).join(""):'<p class="hint">—</p>')+'</div>';}
     body+='<section class="shipsec" style="--c:'+ship(s).color+'"><h2>'+esc(ship(s).name)+'<small>'+jobs.length+' iş</small></h2>'+
       '<div class="counts">'+KIND_ORDER.map(function(k){return '<span class="pill '+k+'">'+KIND[k].tr+" "+jobs.filter(function(j){return j._k===k;}).length+'</span>';}).join("")+'</div>'+
@@ -2841,6 +2859,7 @@ ACT["sort-other"]=function(el){
 
 /* ============================ İş kartı ============================ */
 function badge(j,d){
+  if(idleSince(j,d)&&idleSince(j,d)<d)return '<span class="badge soon" lang="tr">Ara verildi</span>';
   var s=statusAt(j,d),b=s==="tamam"?"Completed":s==="devam"||s==="started"?"Ongoing":s==="bekleme"?"Waiting":"Soon";
   return '<span class="badge '+b.toLowerCase()+'" lang="en">'+b+'</span>';
 }
@@ -2876,6 +2895,7 @@ function sendBack(jid){
   var ix=index(),t=ix.t[jid]||{};
   Object.keys(t).forEach(function(st){t[st].slice().forEach(function(r){del("t:"+jid+":"+st+":"+r.d);});});
   (ix.h[jid]||[]).slice().forEach(function(r){del("h:"+jid+":"+r.d);});
+  (ix.w[jid]||[]).slice().forEach(function(r){del("w:"+jid+":"+r.d);});
   (ix.n[jid]||[]).slice().forEach(function(r){del("n:"+jid+":"+r.d);});
   Object.keys(index().y[jid]||{}).forEach(function(day){setDayEntry(jid,day,{on:false,skip:false,rep:"",plan:"",tom:""});});
   photosOf(jid).forEach(function(p){patch("p:"+p.id,{j:""});});
@@ -2940,7 +2960,7 @@ function jobCard(j,d,onPage,srch){
   return art+'<div class="top">'+(srch?'<span class="chips">'+shipChip(j.s)+top+'</span>':top)+'<span class="right">'+badge(j,d)+(srch?"":'<button class="x" data-a="sendback" data-j="'+j.id+'" data-d="'+d+'" aria-label="Listeye geri gönder">✕</button>')+'</span></div>'+
     '<a class="title" href="'+link+'">'+head+'</a>'+
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(srch?(total?" · "+total+" foto":""):(ph.length?" · "+ph.length+" foto":""))+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+quickPhoto(j,d)+'</div>'+
-    (open?conds+'<div class="gens">'+rows+'</div><a class="more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a>':"")+'</article>';
+    (open?conds+'<div class="gens">'+rows+'</div><div class="row foldrow"><a class="more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
@@ -2960,7 +2980,11 @@ ACT.grp=function(el){
     render(true);
   });
 };
-ACT.card=function(el){VIEW.open[el.dataset.k]=el.getAttribute("aria-expanded")!=="true";render(true);};
+ACT.card=function(el){
+  var k=el.dataset.k,open=el.getAttribute("aria-expanded")!=="true";VIEW.open[k]=open;render(true);
+  // 2.19: küçültünce kart ekranda kalır, liste yukarı kaymaz
+  if(!open){var c=document.querySelector('[data-a=card][data-k="'+k+'"]');if(c){var a=c.closest("article");if(a&&a.getBoundingClientRect().top<0)a.scrollIntoView({block:"start"});}}
+};
 ACT["pick-cond"]=function(el){
   var jid=el.dataset.j,cid=el.dataset.cId,v=el.dataset.v,d=el.dataset.d;
   var next=choice(jid,cid)===v?"":v;   // aynı düğmeye tekrar dokunmak seçimi kaldırır
