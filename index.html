@@ -268,7 +268,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.21";
+var APP_VER="2.22";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1356,10 +1356,33 @@ function idbPut(s,k,v){return idbReq(s,"readwrite",function(o){return o.put(v,k)
 function idbKeys(s){return idbReq(s,"readonly",function(o){return o.getAllKeys();});}
 function idbDel(s,k){return idbReq(s,"readwrite",function(o){return o.delete(k);});}
 
+/* 2.22: büyük fotoğraflar telefonda bellek yetmediği için açılamıyordu. Boyut başlıktan okunur,
+   resim doğrudan küçültülerek açılır; açılamazsa bir kez daha denenir. */
+function jpegSize(file){
+  return file.slice(0,262144).arrayBuffer().then(function(buf){
+    var v=new DataView(buf),o=2;if(v.byteLength<4||v.getUint16(0)!==0xFFD8)return null;
+    while(o+9<v.byteLength){
+      if(v.getUint8(o)!==0xFF){o++;continue;}
+      var m=v.getUint8(o+1),len=v.getUint16(o+2);
+      if(m>=0xC0&&m<=0xCF&&m!==0xC4&&m!==0xC8&&m!==0xCC)return {h:v.getUint16(o+5),w:v.getUint16(o+7)};
+      o+=2+len;
+    }
+    return null;
+  }).catch(function(){return null;});
+}
+var DECODE_MAX=2000;
 function loadImage(file){
-  if(window.createImageBitmap)return createImageBitmap(file,{imageOrientation:"from-image"}).catch(function(){return viaImg(file);});
-  return viaImg(file);
-  function viaImg(f){return new Promise(function(res,rej){var u=URL.createObjectURL(f),im=new Image();im.onload=function(){URL.revokeObjectURL(u);res(im);};im.onerror=function(){URL.revokeObjectURL(u);rej(new Error("okunamadı"));};im.src=u;});}
+  function viaImg(f){return new Promise(function(res,rej){var u=URL.createObjectURL(f),im=new Image();im.onload=function(){URL.revokeObjectURL(u);res(im);};im.onerror=function(){URL.revokeObjectURL(u);rej(new Error("resim çözülemedi"));};im.src=u;});}
+  if(!window.createImageBitmap)return viaImg(file);
+  return jpegSize(file).then(function(sz){
+    var o={imageOrientation:"from-image"};
+    if(sz&&Math.max(sz.w,sz.h)>DECODE_MAX){
+      // başlıktaki genişlik döndürme öncesidir; uzun kenarı DECODE_MAX'a indirmek için oran kullanılır
+      var k=DECODE_MAX/Math.max(sz.w,sz.h);o.resizeQuality="high";
+      if(sz.w>=sz.h)o.resizeWidth=Math.round(sz.w*k);else o.resizeHeight=Math.round(sz.h*k);
+    }
+    return createImageBitmap(file,o).catch(function(){return createImageBitmap(file,{imageOrientation:"from-image"});});
+  }).catch(function(){return viaImg(file);});
 }
 function scaleTo(img,max,q){
   var w=img.width,h=img.height,k=Math.min(1,max/Math.max(w,h)),cv=document.createElement("canvas");
@@ -1413,19 +1436,29 @@ function exifDate(file){
 }
 // Dosyaları sırayla ekler (bellek dolmasın). jid boşsa günün havuzuna girer.
 function addPhotoFiles(files,sid,jid,d,onProgress){
-  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={};
-  function next(){
-    if(i>=list.length)return Promise.resolve({ok:ok,bad:bad,days:days});
-    var f=list[i++],pd=d;if(onProgress)onProgress(i,list.length);
-    // 2.19: fotoğraf eklendiği güne gider; çekim tarihi yalnız saat için okunur (öneri serileri)
+  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={},why={},skipped=0;
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+  function one(f,pd){
     return exifDate(f).then(function(){return loadImage(f);}).then(function(img){
       var id=genId("f"),full=scaleTo(img,1000,0.8),th=scaleTo(img,240,0.7);
       return idbPut("full",id,full).then(function(){return idbPut("thumb",id,th);}).then(function(){
         var ms=EXIF_MS[f.name+"|"+f.size];delete EXIF_MS[f.name+"|"+f.size];
         put("p:"+id,{s:sid,j:jid||"",d:pd,ts:(ms||f.lastModified||Date.now())});ok++;
         if(typeof fpFromImage==="function")fpFromImage(id,img);if(img.close)img.close();days[pd]=(days[pd]||0)+1;
-      });
-    }).catch(function(){bad++;}).then(next);
+      },function(e){if(img.close)img.close();throw e;});
+    });
+  }
+  function next(){
+    if(i>=list.length)return Promise.resolve({ok:ok,bad:bad,days:days,why:why,skipped:skipped});
+    var f=list[i++],pd=d;if(onProgress)onProgress(i,list.length);
+    // 2.22: dosyalardan seçilince resim olmayanlar atlanır
+    if(f.type&&!/^image\//.test(f.type)&&!/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)){skipped++;return next();}
+    return one(f,pd).catch(function(){
+      return new Promise(function(r){setTimeout(r,600);}).then(function(){return one(f,pd);});   // ikinci deneme
+    }).catch(function(e){
+      bad++;var n=e&&e.name==="QuotaExceededError"?"telefonda yer kalmadı":/HEIC|HEIF/i.test(f.type+f.name)?"HEIC biçimi açılamadı":e&&e.name==="NotReadableError"?"dosya okunamadı, buluttaysa önce telefona indirin":"resim açılamadı";
+      why[n]=(why[n]||0)+1;
+    }).then(next);
   }
   return next();
 }
@@ -2046,7 +2079,9 @@ CHG.daynote=function(el){setDayNote(el.dataset.s,el.dataset.d,el.dataset.f,el.va
 /* ---------- Fotoğraf ızgarası ---------- */
 function fileButtons(s,jid,d){
   var a=' data-c="addph" data-s="'+s+'" data-j="'+jid+'" data-d="'+d+'"';
-  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*" multiple hidden'+a+'></label>';
+  // 2.22: ikinci düğme sistemin dosya seçicisini açar: Galeri ya da Dosyalar uygulamasıyla 100 sınırı olmadan, kaydırarak seçilir
+  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*" multiple hidden'+a+'></label>'+
+    '<label class="btn">'+ic("img")+' Dosyalardan ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>';
 }
 function photoGrid(list,key){
   if(!list.length)return "";
@@ -2062,7 +2097,9 @@ CHG.addph=function(el){
     if(j&&r.ok)Object.keys(r.days).forEach(function(x){setDayEntry(j,x,{on:true});});
     var other=Object.keys(r.days).filter(function(x){return x!==d;}).sort();
     var moved=other.length?" · "+other.map(function(x){return r.days[x]+" tanesi çekildiği güne, "+fmtShort(x);}).join(", "):"";
-    var jj=j&&job(j);saveNow();toast(r.ok+" fotoğraf eklendi"+(jj?" · "+(jj.loc||jj.title):"")+moved+(r.bad?" · "+r.bad+" dosya okunamadı":""));render(true);
+    var jj=j&&job(j);saveNow();render(true);
+    toast(r.ok+" fotoğraf eklendi"+(jj?" · "+(jj.loc||jj.title):"")+moved+(r.skipped?" · "+r.skipped+" resim olmayan dosya atlandı":""));
+    if(r.bad)modal('<h3>'+r.bad+' fotoğraf eklenemedi</h3><p class="hint">'+Object.keys(r.why).map(function(k){return r.why[k]+" tanesi: "+esc(k);}).join("<br>")+'</p><p class="hint">Eklenen '+r.ok+' fotoğraf kaydedildi. Eklenemeyenleri yeniden seçip deneyebilirsiniz.</p><button class="btn primary wide" data-m="">Tamam</button>',function(){});
   });
 };
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
