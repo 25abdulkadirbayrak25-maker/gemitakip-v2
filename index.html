@@ -223,6 +223,8 @@ a.btn.wide{text-align:center;text-decoration:none;display:block}
 .qph{display:inline-flex;gap:6px;flex-shrink:0}
 .qph label{display:flex;align-items:center;justify-content:center;width:44px;height:34px;margin:0;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;color:var(--navy);cursor:pointer}
 .qph .ic{width:19px;height:19px}
+.qph .qbtn{display:flex;align-items:center;justify-content:center;gap:3px;min-width:44px;height:34px;margin:0;padding:0 8px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;color:var(--navy);cursor:pointer}
+.qph .qbtn b{font-size:12px;background:var(--navy);color:#fff;border-radius:8px;padding:0 5px}
 .chips{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:wrap}
 .lrow.other{gap:6px}.lrow.other a{flex:1;min-width:0;color:inherit;text-decoration:none}
 .addday{width:34px;height:34px;flex-shrink:0;border:1px solid #cbd5e1;border-radius:9px;background:#fff;font-size:19px;font-weight:700;color:var(--navy)}
@@ -272,7 +274,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.26";
+var APP_VER="2.27";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1116,15 +1118,26 @@ function reportEntries(j,d){
   jobStages(j).forEach(function(st){
     if(st.locked||!(st.g||st.n))return;
     var name=st.g||stageReportName(j,st),key=st.g?"g|"+st.g:"s|"+st.id;
-    var g=byName[key];if(!g){g=byName[key]={name:name,parts:[],ids:[],first:""};groups.push(g);}
-    var a=stageAt(j.id,st.id,d);g.parts.push(a);g.ids.push(st.id);
-    var f=stageFirstOn(j.id,st.id,d);if(f&&(!g.first||f<g.first))g.first=f;
+    var g=byName[key];if(!g){g=byName[key]={name:name,parts:[],ids:[],sts:[],firsts:[],first:"",isG:!!st.g};groups.push(g);}
+    var a=stageAt(j.id,st.id,d);g.parts.push(a);g.ids.push(st.id);g.sts.push(st);
+    var f=stageFirstOn(j.id,st.id,d);g.firsts.push(f);if(f&&(!g.first||f<g.first))g.first=f;
   });
+  // 2.27: grubun yalnız bir kısmı işaretlendiyse grup adı yerine işaretlenen aşamalar ayrı ayrı yazılır
+  var out=[];
+  groups.forEach(function(g){
+    var idle=function(p){return p.s==="none"||p.s==="plan";};
+    if(g.isG&&g.parts.length>1&&g.parts.some(idle)&&!g.parts.every(idle)){
+      g.parts.forEach(function(p,i){
+        out.push({name:stageReportName(j,g.sts[i]),parts:[p],ids:[g.ids[i]],first:g.firsts[i],isG:false,split:true});
+      });
+    } else out.push(g);
+  });
+  groups=out;
   return groups.map(function(g){
     var s=combine(g.parts.map(function(p){return p.s;})),on="";
     g.parts.forEach(function(p){if(p.on>on)on=p.on;});
     if(s==="devam"||s==="started")s=g.first===d?"started":"devam";
-    return {name:g.name,status:s,doneDate:s==="tamam"?on:"",ids:g.ids,grouped:g.ids.length>1||byName["g|"+g.name]===g};
+    return {name:g.name,status:s,doneDate:s==="tamam"?on:"",ids:g.ids,grouped:!g.split&&(g.ids.length>1||byName["g|"+g.name]===g)};
   });
 }
 function viewItem(j,d){return {job:j.loc||"",title:jobTitle(j),entries:reportEntries(j,d)};}
@@ -2258,11 +2271,17 @@ CHG.skip=function(el){setDayEntry(el.dataset.j,el.dataset.d,{skip:el.checked});}
 ACT.auto=function(el){var o={};o[el.dataset.f]="";setDayEntry(el.dataset.j,el.dataset.d,o);render(true);};
 ACT.frompool=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,pool=poolOf(j.s,d),sel={};
-  modal('<h3>Havuzdan seçin</h3><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button></div>';}).join("")+'</div><button class="btn primary wide" data-m="ok">Seçilenleri ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+  if(!pool.length){toast("Bu günün havuzunda fotoğraf yok");return;}
+  modal('<h3>Havuzdan seçin</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p><button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button></div>';}).join("")+'</div><button class="btn primary wide" data-m="ok">Seçilenleri ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
     ids.forEach(function(id){patch("p:"+id,{j:j.id});});if(ids.length)touchJobDay(j.id,d);saveNow();render(true);
   });
-  $("#modal").addEventListener("click",function(e){var b=e.target.closest("[data-pick]");if(!b)return;var id=b.getAttribute("data-pick");sel[id]=!sel[id];b.parentNode.classList.toggle("sel",sel[id]);});
+  $("#modal").addEventListener("click",function(e){
+    var all=e.target.closest("[data-pickall]");
+    if(all){var on=!pool.every(function(p){return sel[p.id];});pool.forEach(function(p){sel[p.id]=on;});
+      $("#modal").querySelectorAll("[data-pick]").forEach(function(b){b.parentNode.classList.toggle("sel",on);});
+      all.textContent=on?"Seçimi kaldır":"Hepsini seç";return;}
+    var b=e.target.closest("[data-pick]");if(!b)return;var id=b.getAttribute("data-pick");sel[id]=!sel[id];b.parentNode.classList.toggle("sel",sel[id]);});
   paintThumbs();
 };
 ACT.deljob=function(el){
@@ -2750,8 +2769,11 @@ function refreshDay(){
 
 /* ---------- Hızlı fotoğraf ---------- */
 function quickPhoto(j,d){
-  return '<span class="qph"><label title="Galeriden fotoğraf ekle">'+ic("img")+'<input type="file" accept="image/*" multiple hidden aria-label="Galeriden fotoğraf ekle" data-c="addph" data-s="'+j.s+'" data-j="'+j.id+'" data-d="'+d+'"></label></span>';
+  // 2.27: hızlı düğme günün havuzundaki fotoğraflardan seçtirir
+  var n=poolOf(j.s,d).length;
+  return '<span class="qph"><button class="qbtn" data-a="frompool" data-j="'+j.id+'" data-d="'+d+'" title="Havuzdan fotoğraf ekle" aria-label="Havuzdan fotoğraf ekle">'+ic("img")+(n?'<b>'+n+'</b>':'')+'</button></span>';
 }
+
 // Galeri açıkken ekran yenilenirse seçilen fotoğraf kaybolmasın
 document.addEventListener("click",function(e){
   var t=e.target;
