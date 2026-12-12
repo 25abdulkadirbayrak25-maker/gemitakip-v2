@@ -262,13 +262,15 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 .mk.plan{border-color:#2563eb;color:#2563eb;font-size:11px}
 
 .foldrow{display:flex;justify-content:space-between;align-items:center;gap:8px}.fold-up{min-height:36px;padding:0 12px;font-size:13px}
+
+.seltools{display:flex;gap:8px;margin:6px 0}.seltools .btn{min-height:34px;padding:0 12px;font-size:13px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.22";
+var APP_VER="2.23";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2085,8 +2087,10 @@ function fileButtons(s,jid,d){
 }
 function photoGrid(list,key){
   if(!list.length)return "";
-  var n=list.filter(function(p){return VIEW.sel[p.id];}).length;
-  return '<div class="pgrid">'+list.map(function(p){
+  var n=list.filter(function(p){return VIEW.sel[p.id];}).length,all=list.map(function(x){return x.id;}).join(",");
+  // 2.23: hepsini seç / seçimi kaldır
+  var tools='<div class="seltools"><button class="btn" data-a="selall" data-ids="'+all+'" data-v="'+(n<list.length?1:0)+'">'+(n<list.length?"✓ Hepsini seç ("+list.length+")":"Seçimi kaldır")+'</button>'+(n&&n<list.length?'<button class="btn" data-a="selall" data-ids="'+all+'" data-v="0">Seçimi kaldır</button>':"")+'</div>';
+  return tools+'<div class="pgrid">'+list.map(function(p){
     return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-a="view" data-id="'+p.id+'" data-list="'+list.map(function(x){return x.id;}).join(",")+'" aria-label="Fotoğrafı aç"></button><button class="tick" data-a="selph" data-id="'+p.id+'" aria-label="Seç">✓</button></div>';
   }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Taşı</button><button class="btn" data-a="rotsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Çevir</button><button class="btn" data-a="datesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
 }
@@ -2102,6 +2106,7 @@ CHG.addph=function(el){
     if(r.bad)modal('<h3>'+r.bad+' fotoğraf eklenemedi</h3><p class="hint">'+Object.keys(r.why).map(function(k){return r.why[k]+" tanesi: "+esc(k);}).join("<br>")+'</p><p class="hint">Eklenen '+r.ok+' fotoğraf kaydedildi. Eklenemeyenleri yeniden seçip deneyebilirsiniz.</p><button class="btn primary wide" data-m="">Tamam</button>',function(){});
   });
 };
+ACT.selall=function(el){var on=el.dataset.v==="1";el.dataset.ids.split(",").forEach(function(id){if(on)VIEW.sel[id]=true;else delete VIEW.sel[id];});render(true);};
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
 ACT.delsel=function(el){askDeletePhotos(el.dataset.ids.split(","));};
 // 2.16a: seçili fotoğraflar saat yönünde 90 derece döner; seçim kalır ki art arda basılabilsin
