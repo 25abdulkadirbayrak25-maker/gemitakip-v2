@@ -297,7 +297,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.29";
+var APP_VER="2.30";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1200,6 +1200,18 @@ function stageChunks(names){
   chunks.sort(function(a,b){return a[1]-b[1]||names.indexOf(a[0][0])-names.indexOf(b[0][0]);});
   return chunks;
 }
+function forJob(loc,title){
+  var t=enActivityPhrase(loc||"",enLower(title||"")).text||(loc||"");
+  return t?" for the "+t:"";
+}
+// İşin adıyla aşama cümlesi. Aşama işin yerinin son kelimesiyle başlıyorsa ("Inner Flap" + "flap dismounting")
+// ya da aşama başlıkla aynıysa eski biçim kalır: "Stern Ramp Inner Flap dismounting …"
+function jobStagePhrase(loc,title,text){
+  var t=norm(text),L=String(loc||"").trim().toLocaleLowerCase("en").split(/\s+/).pop()||"";
+  var first=String(text||"").trim().toLocaleLowerCase("en").split(/\s+/)[0]||"";
+  if(!loc||t===norm(title||"")||(L&&first===L))return enActivityPhrase(loc||"",text);
+  var ph=enActivityPhrase("",text);if(ph.text)ph.text+=forJob(loc,title);return ph;
+}
 function itemStageSentences(it,d,withLoc,mainKind){
   var groups={tamam:[],devam:[],started:[]};
   var total=it.entries.filter(function(e){return (e.name||"").trim();}).length;
@@ -1217,7 +1229,9 @@ function itemStageSentences(it,d,withLoc,mainKind){
         var bits=[];grp.forEach(function(n){enLower(n).split(/\s*,\s*|\s+and\s+|\s*&\s*/).forEach(function(x){if(x)bits.push(x);});});
         text=bits.slice(0,-1).join(", ")+" and "+bits[bits.length-1];
       }else text=mergeStageNames(grp);
-      var ph=enActivityPhrase(locUsed?"":it.job,text);locUsed=true;
+      // 2.30: işin adı ilk cümlede sona gelir: "Marking for the Steel Plate Under Accommodation renewing has been completed."
+      var ph=locUsed?enActivityPhrase("",text):jobStagePhrase(it.job,it.title,text);
+      locUsed=true;
       // tek eylemde toplanan adlar tek iş sayılır: "valve rocker and cylinder head dismounting has been completed"
       var plural=one?ph.plural:(ph.plural||grp.length>1);
       if(ph.text)out.push(ph.text+" "+enPhraseFor(pair[1],plural,gi===1||ph.test)+".");
@@ -1244,8 +1258,9 @@ function autoLine(j,d){
   }else if(general){
     itemStageSentences(it,d,true,"").forEach(add);
   }else{
-    var main=itemMainSentence(it,kind);add(main);
-    itemStageSentences(it,d,!main,kind).forEach(add);
+    // 2.30: aşama cümlesi varsa işin ayrıca "başladı / devam ediyor" cümlesi yazılmaz, iş adı aşama cümlesinde geçer
+    var st=itemStageSentences(it,d,true,"");
+    if(st.length)st.forEach(add);else add(itemMainSentence(it,kind));
   }
   limitSentences(j,d).forEach(add);
   return parts.join(" ");
@@ -1258,7 +1273,7 @@ function autoPlan(j,d){
     var out=[],first=true;
     if(dayEntry(j.id,d).tom==="bitecek"){var q=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(q.text){out.push(q.text+" will be completed.");first=false;}}
     stageChunks(pl).forEach(function(c){
-      var grp=c[0],ph=enActivityPhrase(first?(j.loc||""):"",mergeStageNames(grp));first=false;
+      var grp=c[0],txt=mergeStageNames(grp),ph=first?jobStagePhrase(j.loc,jobTitle(j),txt):enActivityPhrase("",txt);first=false;
       if(ph.text)out.push(ph.text+" will be "+(c[1]?"carried out":"started")+".");
     });
     if(out.length)return out.join(" ");
