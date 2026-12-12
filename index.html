@@ -268,13 +268,20 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 .seltools{display:flex;gap:8px;margin:6px 0}.seltools .btn{min-height:34px;padding:0 12px;font-size:13px}
 
 .pausehead{margin:14px 2px 6px;font-weight:600}.jobs.paused .jcard{opacity:.75}
+
+.sheet .mfoot{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));display:flex;gap:8px;margin:10px -16px calc(-18px - env(safe-area-inset-bottom));padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0;box-shadow:0 -6px 14px rgba(0,0,0,.06);z-index:2}
+.sheet .mfoot .btn{flex:1}
+.pgrid .ph{position:relative}
+.pgrid .ph .zm{position:absolute;right:4px;bottom:4px;width:34px;height:34px;border:0;border-radius:9px;background:rgba(11,31,51,.65);color:#fff;font-size:18px;line-height:1;z-index:2}
+#viewer .vsel{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));min-width:150px;font-size:16px;font-weight:700;background:rgba(255,255,255,.22)}
+#viewer .vsel.on{background:#15803d}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.27";
+var APP_VER="2.28";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2272,16 +2279,41 @@ ACT.auto=function(el){var o={};o[el.dataset.f]="";setDayEntry(el.dataset.j,el.da
 ACT.frompool=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,pool=poolOf(j.s,d),sel={};
   if(!pool.length){toast("Bu günün havuzunda fotoğraf yok");return;}
-  modal('<h3>Havuzdan seçin</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p><button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button></div>';}).join("")+'</div><button class="btn primary wide" data-m="ok">Seçilenleri ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+  // 2.28: kaydet düğmesi hep altta görünür; her fotoğrafta büyütme düğmesi
+  modal('<h3>Havuzdan seçin</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+' · büyütmek için ⤢</p><button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>'+
+    '<div class="mfoot"><button class="btn primary" data-m="ok" id="pk-ok">İşe kaydet</button><button class="btn" data-m="">Vazgeç</button></div>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
-    ids.forEach(function(id){patch("p:"+id,{j:j.id});});if(ids.length)touchJobDay(j.id,d);saveNow();render(true);
+    ids.forEach(function(id){patch("p:"+id,{j:j.id});});if(ids.length){touchJobDay(j.id,d);toast(ids.length+" fotoğraf işe eklendi");}saveNow();render(true);
   });
-  $("#modal").addEventListener("click",function(e){
+  var M=$("#modal");
+  function count(){var n=pool.filter(function(p){return sel[p.id];}).length;var b=$("#pk-ok");if(b)b.textContent=n?"İşe kaydet ("+n+")":"İşe kaydet";
+    var a=M.querySelector("[data-pickall]");if(a)a.textContent=n===pool.length?"Seçimi kaldır":"Hepsini seç";}
+  function mark(id){var t=M.querySelector('[data-pick="'+id+'"]');if(t)t.parentNode.classList.toggle("sel",!!sel[id]);}
+  M.addEventListener("click",function(e){
+    var z=e.target.closest("[data-zoom]");if(z){zoomPick(z.getAttribute("data-zoom"));return;}
     var all=e.target.closest("[data-pickall]");
-    if(all){var on=!pool.every(function(p){return sel[p.id];});pool.forEach(function(p){sel[p.id]=on;});
-      $("#modal").querySelectorAll("[data-pick]").forEach(function(b){b.parentNode.classList.toggle("sel",on);});
-      all.textContent=on?"Seçimi kaldır":"Hepsini seç";return;}
-    var b=e.target.closest("[data-pick]");if(!b)return;var id=b.getAttribute("data-pick");sel[id]=!sel[id];b.parentNode.classList.toggle("sel",sel[id]);});
+    if(all){var on=!pool.every(function(p){return sel[p.id];});pool.forEach(function(p){sel[p.id]=on;mark(p.id);});count();return;}
+    var b=e.target.closest("[data-pick]");if(!b)return;var id=b.getAttribute("data-pick");sel[id]=!sel[id];mark(id);count();});
+  // büyük görünüm: seçim pencere kapanmadan yapılır
+  function zoomPick(id){
+    var ids=pool.map(function(p){return p.id;}),i=ids.indexOf(id);
+    var o=document.createElement("div");o.id="viewer";
+    o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vsel" data-v="sel"></button>';
+    document.body.appendChild(o);
+    var img=o.querySelector("img"),msg=o.querySelector(".vmsg"),sb=o.querySelector(".vsel");
+    function show(){
+      var pid=ids[i],r=rotOf(pid);img.removeAttribute("src");img.style.transform=r?"rotate("+r+"deg)":"";
+      msg.textContent=(i+1)+" / "+ids.length;sb.textContent=sel[pid]?"✓ Seçildi":"Seç";sb.classList.toggle("on",!!sel[pid]);
+      idbGet("full",pid).then(function(u){if(ids[i]!==pid)return;if(u)img.src=u;else{idbGet("thumb",pid).then(function(t){if(ids[i]===pid&&t)img.src=t;});}}).catch(function(){});
+    }
+    o.addEventListener("click",function(e){
+      var b=e.target.closest("[data-v]");if(!b)return;var v=b.getAttribute("data-v");
+      if(v==="close")o.remove();
+      else if(v==="sel"){var pid=ids[i];sel[pid]=!sel[pid];mark(pid);count();show();}
+      else{i=(i+(+v)+ids.length)%ids.length;show();}
+    });
+    show();
+  }
   paintThumbs();
 };
 ACT.deljob=function(el){
