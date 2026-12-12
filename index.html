@@ -264,13 +264,15 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 .foldrow{display:flex;justify-content:space-between;align-items:center;gap:8px}.fold-up{min-height:36px;padding:0 12px;font-size:13px}
 
 .seltools{display:flex;gap:8px;margin:6px 0}.seltools .btn{min-height:34px;padding:0 12px;font-size:13px}
+
+.pausehead{margin:14px 2px 6px;font-weight:600}.jobs.paused .jcard{opacity:.75}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.23";
+var APP_VER="2.24";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2706,6 +2708,13 @@ function refreshSearch(){
 /* ---------- Gün içinde arama ---------- */
 function dayList(s,d){
   var jobs=dayJobs(s,d),q=fold(VIEW.dq||"");
+  // 2.24: ara verilen işler en alta, kendi başlığıyla
+  var paused=jobs.filter(function(j){var w=idleSince(j,d);return w&&w<d;});
+  if(paused.length&&!q){
+    var act=jobs.filter(function(j){return paused.indexOf(j)<0;});
+    return (act.length?'<div class="jobs">'+act.map(function(j){return jobCard(j,d);}).join("")+'</div>':'<p class="empty">Bu günde ara verilmemiş iş yok.</p>')+
+      '<p class="hint pausehead">Ara verilen işler · '+paused.length+'</p><div class="jobs paused">'+paused.map(function(j){return jobCard(j,d);}).join("")+'</div>';
+  }
   var cards=function(list){return '<div class="jobs">'+list.map(function(j){return jobCard(j,d);}).join("")+'</div>';};
   if(!q)return jobs.length?cards(jobs):'<p class="empty">Bu güne iş eklenmemiş.</p>';
   var r=findJobs(q,jobs),hit=r.head.concat(r.rest),ids={};jobs.forEach(function(j){ids[j.id]=1;});
