@@ -275,13 +275,29 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 .pgrid .ph .zm{position:absolute;right:4px;bottom:4px;width:34px;height:34px;border:0;border-radius:9px;background:rgba(11,31,51,.65);color:#fff;font-size:18px;line-height:1;z-index:2}
 #viewer .vsel{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));min-width:150px;font-size:16px;font-weight:700;background:rgba(255,255,255,.22)}
 #viewer .vsel.on{background:#15803d}
+
+.jcard.mini button.title{display:block;width:100%;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.foot .phv{display:flex;align-items:center;gap:4px;height:34px;padding:0 9px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:var(--navy);flex-shrink:0}
+.foot .phv .ic{width:18px;height:18px}.foot .phv b{font-size:13px}
+.foldrow .more-link{flex:1;text-align:center}
+.stg-ed .lbl{font-weight:600;margin:6px 0}
+.stg-g{border:1px solid #cbd5e1;border-radius:12px;padding:8px;margin-top:8px;background:#f8fafc}
+.stg-h,.stg-r{display:flex;gap:6px;align-items:center}
+.stg-h input{font-weight:700}
+.stg-list{margin:6px 0 0 12px;border-left:3px solid #cbd5e1;padding-left:8px}
+.stg-r{margin-top:6px}
+.stg-r textarea,.stg-h textarea{flex:1;min-width:0;field-sizing:content;min-height:44px;resize:none;line-height:1.3;padding:10px 12px}
+.stg-h textarea{font-weight:700}
+.stg-b{width:36px;height:36px;flex-shrink:0;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:var(--navy)}
+.stg-b.del{color:#b91c1c}
+.stg-add{margin-top:8px;font-size:14px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.28";
+var APP_VER="2.29";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1368,16 +1384,30 @@ function idbOpen(){
   IDBP=new Promise(function(res,rej){
     var rq=indexedDB.open("tersanetakip",1);
     rq.onupgradeneeded=function(){["full","thumb","kv"].forEach(function(s){if(!rq.result.objectStoreNames.contains(s))rq.result.createObjectStore(s);});};
-    rq.onsuccess=function(){rq.result.onversionchange=function(){rq.result.close();IDBP=null;};res(rq.result);};
+    rq.onsuccess=function(){var db=rq.result;
+      db.onversionchange=function(){db.close();if(IDBP&&IDBP._db===db)IDBP=null;};
+      // 2.29: telefon bağlantıyı kapatırsa ("connection is closing") bir sonraki istekte yeniden açılır
+      db.onclose=function(){if(IDBP&&IDBP._db===db)IDBP=null;};
+      p._db=db;res(db);};
     rq.onerror=function(){IDBP=null;rej(rq.error);};
+    rq.onblocked=function(){};
   });
+  var p=IDBP;
   return IDBP;
 }
-function idbReq(store,mode,fn){
+function idbClosing(e){return e&&(e.name==="InvalidStateError"||/clos/i.test(String(e.message||e)));}
+function idbReq(store,mode,fn,again){
   return idbOpen().then(function(db){return new Promise(function(res,rej){
-    var tx=db.transaction(store,mode),rq=fn(tx.objectStore(store));
-    tx.oncomplete=function(){res(rq.result);};tx.onerror=tx.onabort=function(){rej(tx.error);};
-  });});
+    var tx,rq;
+    try{tx=db.transaction(store,mode);rq=fn(tx.objectStore(store));}catch(e){rej(e);return;}
+    tx.oncomplete=function(){res(rq.result);};tx.onerror=tx.onabort=function(){rej(tx.error||new Error("aborted"));};
+  });}).catch(function(e){
+    if(again>=2||!idbClosing(e)&&!(e&&e.message==="aborted"))throw e;
+    // bağlantıyı bırakıp yeniden aç ve isteği tekrarla
+    try{if(IDBP&&IDBP._db)IDBP._db.close();}catch(x){}
+    IDBP=null;
+    return new Promise(function(r){setTimeout(r,120*((again||0)+1));}).then(function(){return idbReq(store,mode,fn,(again||0)+1);});
+  });
 }
 function idbGet(s,k){return idbReq(s,"readonly",function(o){return o.get(k);});}
 function idbPut(s,k,v){return idbReq(s,"readwrite",function(o){return o.put(v,k);});}
@@ -1999,6 +2029,7 @@ var ACT={},CHG={};
 var ST_TR={none:"Başlamadı",plan:"Planlandı",started:"Başladı",devam:"Devam ediyor",bekleme:"Beklemede",tamam:"Tamamlandı"};
 function $(s){return document.querySelector(s);}
 var ICON={
+  imgadd:'<path d="M14 4H3v16h18v-8"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M19 2v7M15.5 5.5h7"/>',
   cal:'<path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/>',list:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   back:'<path d="M15 5l-7 7 7 7"/>',next:'<path d="M9 5l7 7-7 7"/>',plus:'<path d="M12 5v14M5 12h14"/>',cam:'<path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/>',
@@ -2339,20 +2370,20 @@ function formPage(mode,a,d){
   function f(id,label,v,list){return '<label>'+label+'<input id="f-'+id+'" value="'+esc(v||"")+'" autocomplete="off"'+(list?' list="dl-'+id+'"':"")+(id==="title"?' data-c="title" data-s="'+j.s+'"':"")+'></label>'+(list?datalist("dl-"+id,list):"");}
   var back=mode!=="new"?"#/job/"+a+"/"+d:(d==="-"?"#/list/"+j.s:"#/day/"+d);
   var body='<div class="card pad">'+shipChip(j.s)+(src?'<p class="hint">“'+esc(src.loc)+'” işinin kopyası. Yeni yeri yazın; aşamalar, rapor aşamaları ve limitler aynen gelir.</p>':"")+f("loc","İşin yeri veya ekipman (İngilizce)",j.loc,"loc")+f("title","İş başlığı (İngilizce)",j.title,"title")+f("bolum","Bölüm",j.bolum,"bolum")+f("proje","Proje",j.proje,"proje")+f("resp","Sorumlu",j.resp,"resp")+
-    '<label>Aşamalar, her satıra bir aşama (İngilizce)<textarea id="f-stages" rows="8" lang="en">'+esc((j.stages||[]).map(function(s){return s.n;}).join("\n"))+'</textarea></label>'+
+    stageEditor(j.stages)+
     '<label>Limitler, sarı etiketler. Her satıra bir limit. Aşama adı ve iki nokta ile başlarsa o aşamaya bağlanır<textarea id="f-limit" rows="4" lang="en">'+esc(limitLines(j).join("\n"))+'</textarea></label>'+
     '<label>İş notu, gri kutu. Rapora girmez<textarea id="f-note" rows="3" lang="tr" data-mic>'+esc(j.note||"")+'</textarea></label>'+
     '<button class="btn primary wide" data-a="savejob" data-mode="'+mode+'" data-id="'+esc(a)+'" data-d="'+d+'">Kaydet</button></div>';
   return shell(body,mode==="new"?"list":"cal",backHead(back,mode==="edit"?"İşi düzenle":mode==="copy"?"İşi kopyala":"Yeni iş",ship(j.s).name));
 }
-CHG.title=function(el){var box=$("#f-stages");if(box&&!box.value.trim()){var s=stagesForTitle(el.value,el.dataset.s);if(s){box.value=s.map(function(x){return x.n;}).join("\n");toast("Aynı başlığın aşamaları getirildi");}}};
+CHG.title=function(el){if($("#f-stg")&&stageEditorEmpty()){var s=stagesForTitle(el.value,el.dataset.s);if(s){fillStageEditor(s);toast("Aynı başlığın aşamaları getirildi");}}};
 ACT.savejob=function(el){
   var mode=el.dataset.mode,id=el.dataset.id,d=el.dataset.d;
   var loc=$("#f-loc").value.trim(),title=$("#f-title").value.trim();
   if(!loc&&!title){toast("İşin yerini veya başlığını yazın");return;}
   var old=mode==="edit"?job(id):null,src=mode==="copy"?job(id):null,sid=old?old.s:src?src.s:id;
   var prev=old?old.stages:src?src.stages:stagesForTitle(title,sid);
-  var data={s:sid,loc:loc,title:title,bolum:$("#f-bolum").value.trim(),proje:$("#f-proje").value.trim(),resp:$("#f-resp").value.trim(),note:$("#f-note").value.trim(),stages:parseStages($("#f-stages").value,prev)};
+  var data={s:sid,loc:loc,title:title,bolum:$("#f-bolum").value.trim(),proje:$("#f-proje").value.trim(),resp:$("#f-resp").value.trim(),note:$("#f-note").value.trim(),stages:readStageEditor(prev)};
   data.stages.forEach(function(s){delete s.l;});
   // 2.18: listeden gelen işe uygulamada eklenen aşama işaretlenir; yeni liste alınınca silinmez
   if(old&&old.o!=null&&old.o<100000){var had={};(old.stages||[]).forEach(function(s){had[s.id]=1;});data.stages.forEach(function(s){if(!had[s.id])s.man=1;});}
@@ -2663,7 +2694,24 @@ document.addEventListener("change",function(e){
 });
 
 /* ---------- Başlangıç ---------- */
+// 2.29: 10.12.2026'ya yanlışlıkla giden iki iş o günden çıkarılır; diğer günlerine dokunulmaz. Bir kez çalışır.
+function dayIsEmpty(jid,d){
+  var ix=index(),t=ix.t[jid]||{};
+  if(Object.keys(t).some(function(st){return t[st].some(function(r){return r.d===d;});}))return false;
+  if((ix.ph[jid]||[]).some(function(p){return p.d===d;}))return false;
+  if((ix.n[jid]||[]).some(function(r){return r.d===d&&r.v;}))return false;
+  if((ix.h[jid]||[]).some(function(r){return r.d===d;})||(ix.w[jid]||[]).some(function(r){return r.d===d;}))return false;
+  var e=dayEntry(jid,d);return !(e.rep||e.plan);
+}
+function fix1210(){
+  if(get("fx:1210"))return;
+  ["j151nk8w1ooqpyq","jmfgsey14y0hc0"].forEach(function(jid){
+    if(job(jid)&&dayEntry(jid,"2026-12-10").on&&dayIsEmpty(jid,"2026-12-10"))setDayEntry(jid,"2026-12-10",{on:false});
+  });
+  put("fx:1210",{v:1});saveNow();
+}
 loadDB().then(function(){
+  try{fix1210();}catch(e){}
   render();
   if("serviceWorker" in navigator&&(location.protocol==="https:"||/^(localhost|127\.)/.test(location.hostname)))
     navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(function(){});
@@ -2697,6 +2745,77 @@ ACT.mic=function(b){
   r.onerror=function(e){toast(e.error==="not-allowed"?"Mikrofon izni verilmedi":e.error==="network"?"Sesle yazmak için internet gerekir":"Ses anlaşılamadı");};
   r.onend=function(){MIC=null;b.classList.remove("on");b.innerHTML='🎤 '+(t.lang==="tr"?"Türkçe söyle":"İngilizce söyle");};
   try{r.start();}catch(e){MIC=null;toast("Mikrofon açılamadı");}
+};
+
+/* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
+   Her rapor başlığı bir kutu: başlık adı, altında aşamalar. Aşama eklenir, silinir, yeniden adlandırılır.
+   Aşama kimliği satırda saklanır; adı değişse de işaretleri kaybolmaz. */
+function stgRow(s){
+  return '<div class="stg-r" data-id="'+esc(s&&s.id||"")+'"><textarea class="stg-n" lang="en" rows="1" placeholder="Aşama adı">'+esc(s&&s.n||"")+'</textarea>'+
+    '<button class="stg-b" data-a="stg-up" aria-label="Yukarı taşı">▲</button><button class="stg-b del" data-a="stg-del" aria-label="Aşamayı sil">✕</button></div>';
+}
+function stgBlock(name,list){
+  return '<div class="stg-g"><div class="stg-h"><textarea class="stg-gn" lang="en" rows="1" placeholder="Rapor başlığı, boş kalırsa aşamalar ayrı ayrı yazılır">'+esc(name||"")+'</textarea>'+
+    '<button class="stg-b del" data-a="stg-gdel" aria-label="Başlığı ve aşamalarını sil">✕</button></div>'+
+    '<div class="stg-list">'+(list||[]).map(stgRow).join("")+'</div>'+
+    '<button class="btn stg-add" data-a="stg-add">+ Bu başlığa aşama ekle</button></div>';
+}
+function stageEditor(stages){
+  var blocks=[],last=null;
+  (stages||[]).forEach(function(s){
+    var g=s.g||"";
+    if(!last||last.g!==g){last={g:g,list:[]};blocks.push(last);}
+    last.list.push(s);
+  });
+  if(!blocks.length)blocks.push({g:"",list:[{}]});
+  return '<div class="stg-ed"><p class="lbl">Rapor başlıkları ve altındaki aşamalar (İngilizce)</p><div id="f-stg">'+blocks.map(function(b){return stgBlock(b.g,b.list);}).join("")+'</div>'+
+    '<button class="btn wide" data-a="stg-gadd">+ Yeni rapor başlığı</button></div>';
+}
+function fillStageEditor(stages){var box=$("#f-stg");if(!box)return;var tmp=document.createElement("div");tmp.innerHTML=stageEditor(stages);box.innerHTML=tmp.querySelector("#f-stg").innerHTML;}
+function stageEditorEmpty(){return !Array.prototype.some.call(document.querySelectorAll("#f-stg .stg-n"),function(i){return i.value.trim();});}
+// Düzenleyiciden aşama listesi; eski aşamaların özellikleri kimlikle korunur
+function readStageEditor(prev){
+  var old={};(prev||[]).forEach(function(s){old[s.id]=s;});
+  var out=[],seen={};
+  document.querySelectorAll("#f-stg .stg-g").forEach(function(b){
+    var g=b.querySelector(".stg-gn").value.replace(/\s+/g," ").trim();
+    b.querySelectorAll(".stg-r").forEach(function(r){
+      var n=r.querySelector(".stg-n").value.replace(/\s+/g," ").trim();if(!n)return;
+      var id=r.getAttribute("data-id")||"";
+      if(!id||seen[id]){var base="a"+hashStr(norm(g+"|"+n)),k=2;id=base;while(seen[id]||(old[id]&&!r.getAttribute("data-id")))id=base+"_"+(k++);}
+      seen[id]=1;
+      var p=old[id],o={id:id,n:n};
+      if(p){if(p.l)o.l=p.l;if(p.when)o.when=p.when;if(p.after)o.after=p.after;if(p.man)o.man=1;}
+      if(g)o.g=g;
+      out.push(o);
+    });
+  });
+  return out;
+}
+ACT["stg-add"]=function(el){
+  var list=el.closest(".stg-g").querySelector(".stg-list");
+  list.insertAdjacentHTML("beforeend",stgRow(null));
+  var inp=list.lastElementChild.querySelector("textarea");inp.focus();
+};
+ACT["stg-del"]=function(el){
+  var r=el.closest(".stg-r"),n=r.querySelector(".stg-n").value.trim();
+  if(!(r.getAttribute("data-id")&&n)){r.remove();return;}
+  modal('<h3>Aşama silinsin mi?</h3><p lang="en">'+esc(n)+'</p><p class="hint">Kaydet\'e basınca silinir. Bu aşamadaki işaretler rapora girmez.</p><button class="btn warn wide" data-m="y">Sil</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){if(v)r.remove();});
+};
+ACT["stg-up"]=function(el){
+  var r=el.closest(".stg-r"),p=r.previousElementSibling;
+  if(p){r.parentNode.insertBefore(r,p);return;}
+  // başlığın ilk aşaması bir üstteki başlığın sonuna geçer
+  var g=r.closest(".stg-g").previousElementSibling;if(g)g.querySelector(".stg-list").appendChild(r);
+};
+ACT["stg-gdel"]=function(el){
+  var b=el.closest(".stg-g"),n=b.querySelectorAll(".stg-r").length;
+  if(!n){b.remove();return;}
+  modal('<h3>Başlık silinsin mi?</h3><p class="hint">Başlık ve altındaki '+n+' aşama Kaydet\'e basınca silinir.</p><button class="btn warn wide" data-m="y">Sil</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){if(v)b.remove();});
+};
+ACT["stg-gadd"]=function(){
+  var box=$("#f-stg");box.insertAdjacentHTML("beforeend",stgBlock("",[{}]));
+  box.lastElementChild.querySelector(".stg-gn").focus();
 };
 
 /* ============================ Arama ============================ */
@@ -2802,8 +2921,7 @@ function refreshDay(){
 /* ---------- Hızlı fotoğraf ---------- */
 function quickPhoto(j,d){
   // 2.27: hızlı düğme günün havuzundaki fotoğraflardan seçtirir
-  var n=poolOf(j.s,d).length;
-  return '<span class="qph"><button class="qbtn" data-a="frompool" data-j="'+j.id+'" data-d="'+d+'" title="Havuzdan fotoğraf ekle" aria-label="Havuzdan fotoğraf ekle">'+ic("img")+(n?'<b>'+n+'</b>':'')+'</button></span>';
+  return '<span class="qph"><button class="qbtn" data-a="frompool" data-j="'+j.id+'" data-d="'+d+'" title="Havuzdan fotoğraf ekle" aria-label="Havuzdan fotoğraf ekle">'+ic("imgadd")+'</button></span>';
 }
 
 // Galeri açıkken ekran yenilenirse seçilen fotoğraf kaybolmasın
@@ -3061,8 +3179,11 @@ function askSendBack(jid,d,after){
   modal('<h3>Listeye geri gönderilsin mi?</h3><p lang="en">'+esc((j.loc||"")+" · "+jobTitle(j))+'</p>'+
     '<p class="hint">İş silinmez, Listeden ekle ekranından tekrar alınır. '+(marked?'<b>'+marked+' aşamadaki işaretler bütün günlerden silinir.</b> ':"")+(photosOf(jid).length?"Fotoğraflar silinmez, fotoğraf havuzuna döner.":"")+'</p>'+
     '<button class="btn primary wide" data-m="back">Listeye geri gönder</button>'+
-    (first&&first<d?'<button class="btn wide" data-m="skip">Kalsın, yalnız bu günün raporuna koyma</button>':"")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    (first&&first<d?'<button class="btn wide" data-m="skip">Kalsın, yalnız bu günün raporuna koyma</button>':"")+
+    // 2.29: bu günde hiçbir kaydı yoksa yalnız bu günden çıkarılır, öbür günler etkilenmez
+    (dayEntry(jid,d).on&&dayIsEmpty(jid,d)&&first&&first!==d?'<button class="btn wide" data-m="day">Yalnız bu günden çıkar, diğer günler kalsın</button>':"")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(v==="back"){sendBack(jid);toast("Listeye geri gönderildi");}
+    else if(v==="day"){setDayEntry(jid,d,{on:false});saveNow();toast("Bu günden çıkarıldı");}
     else if(v==="skip"){setDayEntry(jid,d,{skip:true});saveNow();}
     else return;
     after();
@@ -3111,9 +3232,10 @@ function jobCard(j,d,onPage,srch){
   var ck=(srch?"scard|":"card|")+j.id,open=srch&&VIEW.open[ck]===undefined?srch.open:!!VIEW.open[ck];
   var pct=groups.length?Math.round(done/groups.length*100):0,total=photosOf(j.id).length;
   return art+'<div class="top">'+(srch?'<span class="chips">'+shipChip(j.s)+top+'</span>':top)+'<span class="right">'+badge(j,d)+(srch?"":'<button class="x" data-a="sendback" data-j="'+j.id+'" data-d="'+d+'" aria-label="Listeye geri gönder">✕</button>')+'</span></div>'+
-    '<a class="title" href="'+link+'">'+head+'</a>'+
-    '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(srch?(total?" · "+total+" foto":""):(ph.length?" · "+ph.length+" foto":""))+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+quickPhoto(j,d)+'</div>'+
-    (open?conds+'<div class="gens">'+rows+'</div><div class="row foldrow"><a class="more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
+    // 2.29: işin adına basınca aşamalar açılır, tekrar basınca kapanır
+    '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+
+    '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
+    (open?conds+'<div class="gens">'+rows+'</div><div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
@@ -3145,6 +3267,13 @@ ACT["pick-cond"]=function(el){
   if(d&&next)touchJobDay(jid,d);
   render(true);
 };
+
+// 2.29: işin fotoğraflarını tam ekranda gösteren düğme, sayıyla
+function phView(list){
+  if(!list.length)return "";
+  var ids=list.map(function(p){return p.id;});
+  return '<button class="phv" data-a="view" data-list="'+ids.join(",")+'" data-id="'+ids[0]+'" aria-label="'+ids.length+' fotoğrafı gör">'+ic("img")+'<b>'+ids.length+'</b></button>';
+}
 
 /* ============================ Sürükle bırak: başlık ve koşul ============================
    İş kaydında: q=[{id,q,o:[cevaplar]}], aşamada g (başlık), when={q,v}, after=[aşama id].
