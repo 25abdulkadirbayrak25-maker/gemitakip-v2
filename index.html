@@ -297,7 +297,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.30";
+var APP_VER="2.31";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1204,12 +1204,10 @@ function forJob(loc,title){
   var t=enActivityPhrase(loc||"",enLower(title||"")).text||(loc||"");
   return t?" for the "+t:"";
 }
-// İşin adıyla aşama cümlesi. Aşama işin yerinin son kelimesiyle başlıyorsa ("Inner Flap" + "flap dismounting")
-// ya da aşama başlıkla aynıysa eski biçim kalır: "Stern Ramp Inner Flap dismounting …"
+// İşin adıyla aşama cümlesi. Aşama başlıkla aynıysa ("Cleaning" işinde "Cleaning" aşaması) eski biçim kalır:
+// "HFO TK 35 cleaning has been started", yoksa "Cleaning for the HFO TK 35 cleaning" olurdu
 function jobStagePhrase(loc,title,text){
-  var t=norm(text),L=String(loc||"").trim().toLocaleLowerCase("en").split(/\s+/).pop()||"";
-  var first=String(text||"").trim().toLocaleLowerCase("en").split(/\s+/)[0]||"";
-  if(!loc||t===norm(title||"")||(L&&first===L))return enActivityPhrase(loc||"",text);
+  if(!loc||norm(text)===norm(title||""))return enActivityPhrase(loc||"",text);
   var ph=enActivityPhrase("",text);if(ph.text)ph.text+=forJob(loc,title);return ph;
 }
 function itemStageSentences(it,d,withLoc,mainKind){
@@ -1509,7 +1507,7 @@ function exifDate(file){
 }
 // Dosyaları sırayla ekler (bellek dolmasın). jid boşsa günün havuzuna girer.
 function addPhotoFiles(files,sid,jid,d,onProgress){
-  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={},why={},skipped=0;
+  var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={},why={},skipped=0,failed=[];
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
   function one(f,pd){
     return exifDate(f).then(function(){return loadImage(f);}).then(function(img){
@@ -1522,7 +1520,7 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
     });
   }
   // 2.25: iki fotoğraf aynı anda işlenir
-  function done(){return {ok:ok,bad:bad,days:days,why:why,skipped:skipped};}
+  function done(){return {ok:ok,bad:bad,days:days,why:why,skipped:skipped,failed:failed};}
   var workers=[];for(var w=0;w<Math.min(2,list.length);w++)workers.push(next());
   return Promise.all(workers).then(done);
   function next(){
@@ -1533,7 +1531,7 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
     return one(f,pd).catch(function(){
       return new Promise(function(r){setTimeout(r,600);}).then(function(){return one(f,pd);});   // ikinci deneme
     }).catch(function(e){
-      bad++;var n=e&&e.name==="QuotaExceededError"?"telefonda yer kalmadı":/HEIC|HEIF/i.test(f.type+f.name)?"HEIC biçimi açılamadı":e&&e.name==="NotReadableError"?"dosya okunamadı, buluttaysa önce telefona indirin":"resim açılamadı";
+      bad++;failed.push(f);var n=e&&e.name==="QuotaExceededError"?"telefonda yer kalmadı":idbClosing(e)?"telefonun fotoğraf deposu o an kapandı":/HEIC|HEIF/i.test(f.type+f.name)?"HEIC biçimi açılamadı":e&&e.name==="NotReadableError"?"dosya okunamadı, buluttaysa önce telefona indirin":"resim açılamadı";
       why[n]=(why[n]||0)+1;
     }).then(next);
   }
@@ -1716,7 +1714,7 @@ function syncData(c,round){
       });});
     });
     return chain.then(function(){
-      if(pulled){saveNow();DRV.pulled=true;}
+      if(pulled){try{fix1210();fix1212();}catch(e){}saveNow();DRV.pulled=true;}
       var main=files[0],text=dataText(),h=hashStr(stable(DB.r)),at=Date.now();
       function sent(){var b=lsGet(K_BEKLE,null);if(b&&b.n&&(b.last||0)<=at)lsSet(K_BEKLE,{n:0});}
       if(!main){
@@ -2181,16 +2179,27 @@ function photoGrid(list,key){
 }
 CHG.addph=function(el){
   var files=el.files;if(!files||!files.length)return;
-  var s=el.dataset.s,j=el.dataset.j,d=el.dataset.d,arr=Array.prototype.slice.call(files);el.value="";
-  addPhotoFiles(arr,s,j,d,function(i,n){toast("Fotoğraf ekleniyor "+i+" / "+n);}).then(function(r){
+  var arr=Array.prototype.slice.call(files);el.value="";
+  runAddPhotos(arr,el.dataset.s,el.dataset.j,el.dataset.d);
+};
+// 2.31: eklenemeyen fotoğraflar adlarıyla gösterilir, "Tekrar dene" ile yalnız onlar yeniden eklenir
+function runAddPhotos(arr,s,j,d,retry){
+  addPhotoFiles(arr,s,j,d,function(i,n){toast((retry?"Yeniden deneniyor ":"Fotoğraf ekleniyor ")+i+" / "+n);}).then(function(r){
     if(j&&r.ok)Object.keys(r.days).forEach(function(x){setDayEntry(j,x,{on:true});});
     var other=Object.keys(r.days).filter(function(x){return x!==d;}).sort();
     var moved=other.length?" · "+other.map(function(x){return r.days[x]+" tanesi çekildiği güne, "+fmtShort(x);}).join(", "):"";
     var jj=j&&job(j);saveNow();render(true);
     toast(r.ok+" fotoğraf eklendi"+(jj?" · "+(jj.loc||jj.title):"")+moved+(r.skipped?" · "+r.skipped+" resim olmayan dosya atlandı":""));
-    if(r.bad)modal('<h3>'+r.bad+' fotoğraf eklenemedi</h3><p class="hint">'+Object.keys(r.why).map(function(k){return r.why[k]+" tanesi: "+esc(k);}).join("<br>")+'</p><p class="hint">Eklenen '+r.ok+' fotoğraf kaydedildi. Eklenemeyenleri yeniden seçip deneyebilirsiniz.</p><button class="btn primary wide" data-m="">Tamam</button>',function(){});
+    if(!r.bad)return;
+    var names=r.failed.map(function(f){return f.name||"adsız";});
+    modal('<h3>'+r.bad+' fotoğraf eklenemedi</h3><p class="hint">'+Object.keys(r.why).map(function(k){return r.why[k]+" tanesi: "+esc(k);}).join("<br>")+'</p>'+
+      '<details><summary>Eklenemeyen dosyalar</summary><p class="hint">'+names.map(esc).join("<br>")+'</p></details>'+
+      '<p class="hint">Eklenen '+r.ok+' fotoğraf kaydedildi.</p><button class="btn primary wide" data-m="again">Eklenemeyenleri tekrar dene</button><button class="btn wide" data-m="">Kapat</button>',function(v){
+      if(v==="again")runAddPhotos(r.failed,s,j,d,true);
+    });
   });
-};
+}
+
 ACT.selall=function(el){var on=el.dataset.v==="1";el.dataset.ids.split(",").forEach(function(id){if(on)VIEW.sel[id]=true;else delete VIEW.sel[id];});render(true);};
 ACT.selph=function(el){var id=el.dataset.id;VIEW.sel[id]=!VIEW.sel[id];render(true);};
 ACT.delsel=function(el){askDeletePhotos(el.dataset.ids.split(","));};
@@ -2719,14 +2728,29 @@ function dayIsEmpty(jid,d){
   var e=dayEntry(jid,d);return !(e.rep||e.plan);
 }
 function fix1210(){
-  if(get("fx:1210"))return;
+  if(get("fx:1210")||!get("j:j151nk8w1ooqpyq"))return;   // iş bu cihazda yoksa bayrak konmaz, veri gelince yapılır
   ["j151nk8w1ooqpyq","jmfgsey14y0hc0"].forEach(function(jid){
     if(job(jid)&&dayEntry(jid,"2026-12-10").on&&dayIsEmpty(jid,"2026-12-10"))setDayEntry(jid,"2026-12-10",{on:false});
   });
   put("fx:1210",{v:1});saveNow();
 }
+// 2.31: ad değişiklikleri uygulamada da yapılır; iş ve aşama kimlikleri aynı kalır, işaretler ve fotoğraflar kaybolmaz.
+// Tabloya da aynı adlar yazıldı; yeni liste alınınca işler eşleşir.
+function fix1212(){
+  if(get("fx:1212r")||!get("j:jopqpf71l0bvcl"))return;
+  var loc={jopqpf71l0bvcl:["Fwd Fire Gun(Upper Deck)","Fire Gun Fwd(Flume)"],jzgn47z1mo5ebd:["Mid Fire Gun(Bridge Top)","Fire Gun Mid(Bridge Top)"],jcyxaeg120wwny:["Stern Fire Gun(Weather Deck)","Fire Gun Aft(Muster Station)"]};
+  Object.keys(loc).forEach(function(jid){var j=get("j:"+jid);if(j&&j.loc===loc[jid][0])saveJob(jid,{loc:loc[jid][1]});});
+  var ren={"Tower Internal Washing":"Internal Washing","Cover Dismountimg":"Cover Dismounting"};
+  Object.keys(index().jobs).forEach(function(jid){
+    var j=get("j:"+jid);if(!j||!j.stages)return;var ch=false;
+    var st=j.stages.map(function(x){var y=Object.assign({},x);if(ren[y.n]){y.n=ren[y.n];ch=true;}if(y.g&&ren[y.g]){y.g=ren[y.g];ch=true;}return y;});
+    if(ch)saveJob(jid,{stages:st});
+  });
+  put("fx:1212r",{v:1});saveNow();
+}
 loadDB().then(function(){
   try{fix1210();}catch(e){}
+  try{fix1212();}catch(e){}
   render();
   if("serviceWorker" in navigator&&(location.protocol==="https:"||/^(localhost|127\.)/.test(location.hostname)))
     navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(function(){});
