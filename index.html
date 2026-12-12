@@ -297,7 +297,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.31";
+var APP_VER="2.32";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -487,7 +487,9 @@ function dayJobs(sid,d){
   });
   var rank={commenced:0,ongoing:1,completed:2,waiting:3,planned:4};
   out.forEach(function(j){j._k=kindAt(j,d);});
-  out.sort(function(a,b){return rank[a._k]-rank[b._k]||norm(a.loc+" "+a.title).localeCompare(norm(b.loc+" "+b.title),"tr");});
+  // 2.32: genel görünüm işleri en sonda, güverte sırasıyla arka arkaya (Tank Top, Main, Upper, Weather)
+  function gv(j){if(!isGeneralView(j))return 0;var i=["tank top","main","upper","weather"].findIndex(function(x){return norm(j.loc).indexOf(x)===0;});return 1+(i<0?9:i);}
+  out.sort(function(a,b){return gv(a)-gv(b)||rank[a._k]-rank[b._k]||norm(a.loc+" "+a.title).localeCompare(norm(b.loc+" "+b.title),"tr");});
   return out;
 }
 // Önceki günlere planlanıp hiç başlamamış işler
@@ -947,7 +949,7 @@ function dxHyperlink(anchor,runs){return '<w:hyperlink w:anchor="'+anchor+'">'+r
 function dxHeading(text,o){o=o||{};return dxPara(dxText(text,{b:true,sz:o.sz||13,color:o.color||"0B1F33"}),{spacingBefore:240,spacingAfter:80,bdrBottom:o.bdr,pageBreakBefore:!!o.pageBreak,keepNext:true,bookmark:o.bookmark});}
 // Günlük rapor bölümü: tek sütunlu çerçeveli tablo — üstte koyu başlık satırı, altında her cümle ayrı satır
 // (örnek rapordaki "Work done within the last 24 hours" / "Work planned for the next 24 hours" düzeni)
-function dxSectionTable(title,lines,bookmark){
+function dxSectionTable(title,lines,bookmark,newPage){
   function cell(inner,shd){
     return '<w:tc><w:tcPr><w:tcW w:w="9866" w:type="dxa"/>'+(shd?'<w:shd w:val="clear" w:fill="'+shd+'"/>':"")+
       '<w:tcMar><w:top w:w="90" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:right w:w="140" w:type="dxa"/></w:tcMar></w:tcPr>'+inner+'</w:tc>';
@@ -967,8 +969,9 @@ function dxSectionTable(title,lines,bookmark){
     });
   }
   var borders='<w:tblBorders><w:top w:val="single" w:sz="4" w:color="94A3B8"/><w:left w:val="single" w:sz="4" w:color="94A3B8"/><w:bottom w:val="single" w:sz="4" w:color="94A3B8"/><w:right w:val="single" w:sz="4" w:color="94A3B8"/><w:insideH w:val="single" w:sz="4" w:color="94A3B8"/><w:insideV w:val="single" w:sz="4" w:color="94A3B8"/></w:tblBorders>';
-  return '<w:tbl><w:tblPr><w:tblW w:w="9866" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="9866"/></w:tblGrid>'+
-    '<w:tr>'+head+'</w:tr><w:tr>'+cell(body)+'</w:tr></w:tbl>'+dxPara("",{spacingAfter:80});
+  // 2.32: bölüm yeni sayfadan başlar, başlık satırı tek başına kalmaz
+  return (newPage?'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>':'')+'<w:tbl><w:tblPr><w:tblW w:w="9866" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="9866"/></w:tblGrid>'+
+    '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>'+head+'</w:tr><w:tr>'+cell(body)+'</w:tr></w:tbl>'+dxPara("",{spacingAfter:80});
 }
 // tablo: rows=[[{text,o,shd,w}]], colW (twips dizisi)
 function dxTable(rows,colW,opts){opts=opts||{};
@@ -1333,10 +1336,10 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   function lines(list,fn){
     return list.map(function(j){return {text:fn(j),group:j._k,bm:A+"sn"+jobs.indexOf(j)};}).filter(function(o){return o.text;});
   }
-  dx.body+=dxSectionTable("Work done within the last 24 hours",lines(jobs.filter(function(j){return !j._only&&(j._k==="commenced"||j._k==="ongoing"||j._k==="completed");}),function(j){return reportLine(j,d);}));
+  dx.body+=dxSectionTable("Work done within the last 24 hours",lines(jobs.filter(function(j){return !j._only&&(j._k==="commenced"||j._k==="ongoing"||j._k==="completed");}),function(j){return reportLine(j,d);}),null,true);
   var plan=lines(jobs.filter(function(j){return inPlan(j,d);}),function(j){return planLine(j,d);}).map(function(o){return {text:o.text};});
   String(dayNote(sid,d).planExtra||"").split("\n").forEach(function(x){if(x.trim())plan.push({text:x.trim()});});
-  dx.body+=dxSectionTable("Work planned for the next 24 hours",plan);
+  dx.body+=dxSectionTable("Work planned for the next 24 hours",plan,null,true);
   var remarks=jobs.filter(function(j){return remarkAt(j.id,d);});
   if(remarks.length){
     dx.body+=dxHeading("Remarks",{bdr:"EA7317"});
