@@ -272,7 +272,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.24";
+var APP_VER="2.25";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1374,7 +1374,7 @@ function jpegSize(file){
     return null;
   }).catch(function(){return null;});
 }
-var DECODE_MAX=2000;
+var DECODE_MAX=1000;   // 2.25: rapor kopyası 1000 piksel; doğrudan bu boyutta açmak en hızlısı
 function loadImage(file){
   function viaImg(f){return new Promise(function(res,rej){var u=URL.createObjectURL(f),im=new Image();im.onload=function(){URL.revokeObjectURL(u);res(im);};im.onerror=function(){URL.revokeObjectURL(u);rej(new Error("resim çözülemedi"));};im.src=u;});}
   if(!window.createImageBitmap)return viaImg(file);
@@ -1452,8 +1452,12 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
       },function(e){if(img.close)img.close();throw e;});
     });
   }
+  // 2.25: iki fotoğraf aynı anda işlenir
+  function done(){return {ok:ok,bad:bad,days:days,why:why,skipped:skipped};}
+  var workers=[];for(var w=0;w<Math.min(2,list.length);w++)workers.push(next());
+  return Promise.all(workers).then(done);
   function next(){
-    if(i>=list.length)return Promise.resolve({ok:ok,bad:bad,days:days,why:why,skipped:skipped});
+    if(i>=list.length)return Promise.resolve();
     var f=list[i++],pd=d;if(onProgress)onProgress(i,list.length);
     // 2.22: dosyalardan seçilince resim olmayanlar atlanır
     if(f.type&&!/^image\//.test(f.type)&&!/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)){skipped++;return next();}
@@ -1464,7 +1468,6 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
       why[n]=(why[n]||0)+1;
     }).then(next);
   }
-  return next();
 }
 function dataUrlToBlob(u){
   var m=/^data:([^;]+);base64,(.*)$/.exec(u||"");if(!m)return null;
@@ -2084,8 +2087,8 @@ CHG.daynote=function(el){setDayNote(el.dataset.s,el.dataset.d,el.dataset.f,el.va
 function fileButtons(s,jid,d){
   var a=' data-c="addph" data-s="'+s+'" data-j="'+jid+'" data-d="'+d+'"';
   // 2.22: ikinci düğme sistemin dosya seçicisini açar: Galeri ya da Dosyalar uygulamasıyla 100 sınırı olmadan, kaydırarak seçilir
-  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*" multiple hidden'+a+'></label>'+
-    '<label class="btn">'+ic("img")+' Dosyalardan ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>';
+  // 2.25: tek düğme; sistemin seçicisi açılır, oradan Galeri seçilince 100 sınırı olmadan kaydırarak seçilir
+  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>';
 }
 function photoGrid(list,key){
   if(!list.length)return "";
