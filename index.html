@@ -272,7 +272,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.25";
+var APP_VER="2.26";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -431,7 +431,10 @@ function doneOn(j,d){
   for(var i=list.length-1;i>=0;i--){if(statusAt(j,list[i])==="tamam")res=list[i];else break;}
   return res;
 }
+// 2.26: genel görünüm işleri (ör. Tank Top Deck · General Views) yalnız fotoğraf taşır; o gün fotoğrafı varsa rapora girer, plana girmez
+function isGeneralView(j){return /^general views?$/i.test(String(j&&j.title||"").trim());}
 function kindAt(j,d){
+  if(isGeneralView(j))return (index().ph[j.id]||[]).some(function(p){return p.d===d;})?"ongoing":"planned";
   var s=statusAt(j,d);
   if(s==="tamam")return "completed";
   if(s==="bekleme")return "waiting";
@@ -1190,6 +1193,7 @@ function itemStageSentences(it,d,withLoc,mainKind){
 var GENERAL_TITLE=/^(maintenance|service|overhaul|overhauls|repair|upgrade works|installation|survey and maintenance|inspection and maintenance|steel works|pipe works|works|modification|access|operation|unit overhauls)$/i;
 // Rapor aşaması olmayan işte aynı gün bundan çok aşama ilerlerse aşamalar sayılmaz, başlık cümlesi yazılır
 function autoLine(j,d){
+  if(isGeneralView(j))return "General views of the "+(j.loc||"area")+" are shown in the photos below.";
   var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={};
   if(kind==="planned")return limitSentences(j,d).join(" ");
   function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
@@ -1233,7 +1237,7 @@ function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d)
 function planLine(j,d){return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
 function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;var w=idleSince(j,d);return !w||w===d;});}
 // ara verilen iş yarınki plana yazılmaz
-function inPlan(j,d){return !j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
+function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
 function dateRange(j,d){
   var a=firstActivity(j.id);if(!a||a>d)a=d;
   var b=doneOn(j,d)||d;
@@ -1910,10 +1914,10 @@ function jobsFromSheets(sheets){
 function importId(sid,x){return "j"+hashStr([sid,x.proje,x.bolum,x.loc,x.title].map(norm).join("|"));}
 // Daha önce Excel'den gelmiş (sıra numarası 100000'den küçük) ama yeni listede olmayan işler
 function staleJobs(sid,list){
-  var keep={};list.forEach(function(x){keep[importId(sid,x)]=1;});
+  var keep={},keys={};list.forEach(function(x){keep[importId(sid,x)]=1;keys[[x.proje,x.bolum,x.loc,x.title].map(norm).join("|")]=1;});
   return (index().bySid[sid]||[]).filter(function(j){
     var base=j.id.replace(/_\d+$/,"");
-    return j.o!=null&&j.o<100000&&!keep[base];
+    return j.o!=null&&j.o<100000&&!keep[base]&&!keys[[j.proje,j.bolum,j.loc,j.title].map(norm).join("|")];
   });
 }
 // Excel'den düşen kayıtsız iş silinir; Excel'e geri yazılırsa yeniden alınır
@@ -1930,8 +1934,12 @@ function jobHasData(jid){
 // Aynı dosya iki cihazda ya da ikinci kez alınırsa iş çoğalmaz, durumlar korunur
 function importJobs(sid,list){
   var added=0,updated=0,seen={};
+  // 2.26: uygulamada adı düzenlenmiş iş, tabloya da aynı adla yazılınca aynı iş sayılır (kayıtları kaybolmaz)
+  var byKey={};
+  (index().bySid[sid]||[]).forEach(function(j){byKey[[j.proje,j.bolum,j.loc,j.title].map(norm).join("|")]=j.id;});
   list.forEach(function(x,i){
     var base=importId(sid,x),id=base,n=2;
+    if(!DB.r["j:"+id]){var k=byKey[[x.proje,x.bolum,x.loc,x.title].map(norm).join("|")];if(k&&!seen[k])id=base=k;}
     while(seen[id])id=base+"_"+(n++);seen[id]=1;
     var rec=DB.r["j:"+id];
     if(rec&&rec.x&&!(rec.d&&rec.d.autoGone))return;   // elle silinen iş geri gelmesin; Excel'den düştüğü için silinen geri gelir
@@ -1939,8 +1947,14 @@ function importJobs(sid,list){
     // uygulamada elle eklenen başlık ve koşullar yeniden almada korunur
     // 2.18: uygulamada eklenen ya da kaydı olan aşama listede yoksa silinmez, önceki aşamasının arkasında kalır
     if(old&&old.stages){
-      var nids={};data.stages.forEach(function(s){nids[s.id]=1;});
-      var keepS=old.stages.filter(function(s){return !nids[s.id]&&(s.man||stageHasData(id,s.id));});
+      // 2.26: aynı adlı aşama eski kimliğini alır; kaydı olan tercih edilir. Aynı ad iki kez oluşmaz.
+      data.stages=data.stages.map(function(s){
+        var same=old.stages.filter(function(y){return norm(y.n)===norm(s.n);});if(!same.length)return s;
+        var pick=same.filter(function(y){return stageHasData(id,y.id);})[0]||same.filter(function(y){return y.id===s.id;})[0]||same[0];
+        return pick.id===s.id?s:Object.assign({},s,{id:pick.id});
+      });
+      var nids={},nnames={};data.stages.forEach(function(s){nids[s.id]=1;nnames[norm(s.n)]=1;});
+      var keepS=old.stages.filter(function(s){return !nids[s.id]&&!nnames[norm(s.n)]&&(s.man||stageHasData(id,s.id));});
       keepS.forEach(function(s){
         var oi=old.stages.indexOf(s),at=0;
         for(var k=oi-1;k>=0;k--){var pi=-1;data.stages.forEach(function(x,xi){if(x.id===old.stages[k].id)pi=xi;});if(pi>=0){at=pi+1;break;}}
