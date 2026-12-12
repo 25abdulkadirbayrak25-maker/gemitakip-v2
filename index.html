@@ -297,7 +297,7 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.32";
+var APP_VER="2.33";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -971,7 +971,7 @@ function dxSectionTable(title,lines,bookmark,newPage){
   var borders='<w:tblBorders><w:top w:val="single" w:sz="4" w:color="94A3B8"/><w:left w:val="single" w:sz="4" w:color="94A3B8"/><w:bottom w:val="single" w:sz="4" w:color="94A3B8"/><w:right w:val="single" w:sz="4" w:color="94A3B8"/><w:insideH w:val="single" w:sz="4" w:color="94A3B8"/><w:insideV w:val="single" w:sz="4" w:color="94A3B8"/></w:tblBorders>';
   // 2.32: bölüm yeni sayfadan başlar, başlık satırı tek başına kalmaz
   return (newPage?'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>':'')+'<w:tbl><w:tblPr><w:tblW w:w="9866" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="9866"/></w:tblGrid>'+
-    '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>'+head+'</w:tr><w:tr>'+cell(body)+'</w:tr></w:tbl>'+dxPara("",{spacingAfter:80});
+    '<w:tr><w:trPr><w:cantSplit/></w:trPr>'+head+'</w:tr><w:tr>'+cell(body)+'</w:tr></w:tbl>'+dxPara("",{spacingAfter:80});
 }
 // tablo: rows=[[{text,o,shd,w}]], colW (twips dizisi)
 function dxTable(rows,colW,opts){opts=opts||{};
