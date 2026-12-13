@@ -302,7 +302,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.36";
+var APP_VER="2.37";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2696,6 +2696,8 @@ var LAST_HASH=null;
 function render(keep){
   var root=$("#root"),r=route(),y=window.scrollY,open={};
   var same=LAST_HASH===location.hash;
+  // 2.37: listeden çıkarken yer hatırlanır, geri dönünce aynı yerden devam edilir
+  if(!same&&LAST_HASH!==null&&LAST_HASH!==undefined)SCROLL[LAST_HASH]=y;
   if(same)Array.prototype.forEach.call(root.querySelectorAll("details[data-key]"),function(x){open[x.dataset.key]=x.open;});
   else VIEW.sel={};
   if(!isSetup())root.innerHTML=setupHTML();
@@ -2713,11 +2715,13 @@ function render(keep){
   else if(r[0]==="set")root.innerHTML=setPage();
   else root.innerHTML=calPage();
   Object.keys(open).forEach(function(k){var x=root.querySelector('details[data-key="'+k+'"]');if(x)x.open=open[k];});
-  window.scrollTo(0,same&&keep?y:0);LAST_HASH=location.hash;
+  var listy=!r[0]||/^(cal|day|search|list|pick|report)$/.test(r[0]);
+  window.scrollTo(0,same&&keep?y:(!same&&listy&&SCROLL[location.hash])||0);LAST_HASH=location.hash;
   // iş sayfasındaki geri oku gelinen listeye dönsün
   if(!r[0]||/^(cal|day|search|list|pick)$/.test(r[0]))VIEW.back=location.hash||"#/cal";
   paintThumbs();drvStatus();addMics();
 }
+var SCROLL={};
 window.addEventListener("hashchange",function(){closeModal();VIEW.pendingRender=false;render();});
 document.addEventListener("click",function(e){
   var b=e.target.closest("[data-a]");if(!b||b.disabled)return;
