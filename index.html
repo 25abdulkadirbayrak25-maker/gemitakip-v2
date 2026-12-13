@@ -295,13 +295,14 @@ button.mic.on{background:#fee2e2;border-color:#ef4444;color:#b91c1c}
 button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .kindopt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px}
 .kindopt small{font-weight:400;color:#475569}
+.stg-g{transition:background .3s}.stg-g.moved{background:#fef3c7}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.35";
+var APP_VER="2.36";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2804,6 +2805,7 @@ function stgRow(s){
 }
 function stgBlock(name,list){
   return '<div class="stg-g"><div class="stg-h"><textarea class="stg-gn" lang="en" rows="1" placeholder="Rapor başlığı, boş kalırsa aşamalar ayrı ayrı yazılır">'+esc(name||"")+'</textarea>'+
+    '<button class="stg-b" data-a="stg-gup" aria-label="Başlığı yukarı taşı">▲</button><button class="stg-b" data-a="stg-gdown" aria-label="Başlığı aşağı taşı">▼</button>'+
     '<button class="stg-b del" data-a="stg-gdel" aria-label="Başlığı ve aşamalarını sil">✕</button></div>'+
     '<div class="stg-list">'+(list||[]).map(stgRow).join("")+'</div>'+
     '<button class="btn stg-add" data-a="stg-add">+ Bu başlığa aşama ekle</button></div>';
@@ -2865,6 +2867,10 @@ ACT["stg-gadd"]=function(){
   var box=$("#f-stg");box.insertAdjacentHTML("beforeend",stgBlock("",[{}]));
   box.lastElementChild.querySelector(".stg-gn").focus();
 };
+// 2.36: başlık altındaki aşamalarla birlikte yukarı / aşağı taşınır
+function stgFlash(b){b.classList.add("moved");setTimeout(function(){b.classList.remove("moved");},500);b.scrollIntoView({block:"nearest",behavior:"smooth"});}
+ACT["stg-gup"]=function(el){var b=el.closest(".stg-g"),p=b.previousElementSibling;if(!p){toast("Zaten en üstte");return;}b.parentNode.insertBefore(b,p);stgFlash(b);};
+ACT["stg-gdown"]=function(el){var b=el.closest(".stg-g"),n=b.nextElementSibling;if(!n){toast("Zaten en altta");return;}b.parentNode.insertBefore(n,b);stgFlash(b);};
 
 /* ============================ Arama ============================ */
 // Türkçe küçültme İngilizce "I" harfini "ı" yapar; aramada harfler sadeleştirilir
