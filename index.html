@@ -303,7 +303,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.39";
+var APP_VER="2.40";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -3190,7 +3190,7 @@ ACT["sort-other"]=function(el){
 
 /* ============================ İş kartı ============================ */
 function badge(j,d){
-  if(idleSince(j,d)&&idleSince(j,d)<d)return '<span class="badge soon" lang="tr">Ara verildi</span>';
+  if(idleSince(j,d)&&idleSince(j,d)<d)return '<button class="badge soon" lang="tr" data-a="kindmenu" data-j="'+j.id+'" data-d="'+d+'" aria-label="Durumu değiştir: Ara verildi">Ara verildi ▾</button>';
   // 2.38: işin ilk günü "Started", sonraki günler "Ongoing" (raporla aynı)
   var k=kindAt(j,d),b={commenced:"Started",ongoing:"Ongoing",completed:"Completed",waiting:"Waiting"}[k]||"Soon";
   // 2.34: duruma basınca Ongoing / Waiting / Completed seçilir
@@ -3198,15 +3198,20 @@ function badge(j,d){
 }
 ACT.kindmenu=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,s=statusAt(j,d),doneToday=s==="tamam"&&doneOn(j,d)===d;
-  var opt=[];
+  var opt=[],idle=idleSince(j,d);
+  // 2.40: ara verme de buradan
+  if(idle)opt.push(['resume','Ongoing','Aradan çıkar, iş devam ediyor']);
   if(s==="bekleme")opt.push(['go','Ongoing','Beklemeden çıkar, iş devam ediyor']);
   if(s==="tamam"&&doneToday)opt.push(['undo','Ongoing','Bugünkü tamamlamayı geri al']);
   if(s!=="bekleme"&&s!=="tamam")opt.push(['wait','Waiting','İşin tamamı beklemede']);
+  if(s!=="tamam"&&!idle)opt.push(['idle','Ara verildi','Sonraki aşamaya kadar ara ver: yarından itibaren raporda görünmez, yeni aşama işaretleyince kendiliğinden döner']);
   if(s!=="tamam")opt.push(['done','Completed','Bütün aşamaları tamamla']);
   if(!opt.length){toast("Bu iş daha önceki bir günde tamamlandı");return;}
   modal('<h3>Durumu değiştir</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+opt.map(function(o){return '<button class="btn wide kindopt" data-m="'+o[0]+'"><b lang="en">'+o[1]+'</b> <small>'+o[2]+'</small></button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;touchJobDay(j.id,d);
     if(v==="go")setHold(j,d,false);
+    else if(v==="idle")put("w:"+j.id+":"+d,{v:true});
+    else if(v==="resume")put("w:"+j.id+":"+d,{v:false});
     else if(v==="wait")setHold(j,d,true);
     else if(v==="done"){
       // geri alabilmek için o günkü önceki işaretler saklanır
