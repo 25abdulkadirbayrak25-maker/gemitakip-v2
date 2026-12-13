@@ -303,7 +303,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.41";
+var APP_VER="2.42";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -527,6 +527,9 @@ function idleSince(j,d){
   var t=index().t[j.id]||{},after=Object.keys(t).some(function(s){return t[s].some(function(x){return x.d>r.d&&x.d<=d;});});
   return after?"":r.d;
 }
+// 2.42: iki tür ara: iş ekranındaki kutu yarından itibaren (bugünün cümlesi yazılır),
+// durum menüsündeki "Ara verildi" hemen (bugün de rapora girmez). Bu gün ara verilmiş görünür mü?
+function idleNow(j,d){var w=idleSince(j,d);if(!w)return false;if(w<d)return true;var r=get("w:"+j.id+":"+w);return !!(r&&r.now);}
 function setHold(j,d,on){put("h:"+j.id+":"+d,{h:!!on});}
 function parseStages(text,old){
   var seen={},prev={},used={};old=old||[];old.forEach(function(s){prev[norm(s.n)]=prev[norm(s.n)]||s;});
@@ -1297,7 +1300,7 @@ function autoPlan(j,d){
 }
 function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d);}
 function planLine(j,d){if(idleSince(j,d))return "";return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
-function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;var w=idleSince(j,d);return !w||w===d;});}
+function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;return !idleNow(j,d);});}
 // ara verilen iş yarınki plana yazılmaz
 function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
 function dateRange(j,d){
@@ -2316,7 +2319,7 @@ function jobPage(jid,d){
   var y=dayEntry(jid,d),k=kindAt(j,d),hold=lastAt(index().h[jid],d);
   var ph=photosOf(jid),today=ph.filter(function(p){return p.d===d;}),other=ph.filter(function(p){return p.d!==d;});
   var body='<div class="jobtop">'+shipChip(j.s)+'<small>%'+progressAt(j,d)+(j.proje?" · "+esc(j.proje):"")+(j.resp?" · "+esc(j.resp):"")+'</small></div>'+jobCard(j,d,true)+'<div class="card pad jobacts"><div class="row"><button class="btn" data-a="alldone" data-j="'+jid+'" data-d="'+d+'">Tümünü tamamla</button><a class="btn" href="#/flow/'+jid+'/'+d+'">Sürükleyerek düzenle</a></div>'+
-    '<label class="check"><input type="checkbox" data-c="idle" data-j="'+jid+'" data-d="'+d+'"'+(idleSince(j,d)?" checked":"")+'> Sonraki aşamaya kadar ara ver: hemen ara verilenlere geçer, bugün yapılanlar rapora girer, yarından itibaren raporda görünmez; yeni aşama işaretleyince kendiliğinden döner</label></div>'+
+    '<label class="check"><input type="checkbox" data-c="idle" data-j="'+jid+'" data-d="'+d+'"'+(idleSince(j,d)?" checked":"")+'> Yarından itibaren ara ver: bugünün cümlesi rapora yazılır, yarının plan cümlesi yazılmaz, yarından itibaren raporda görünmez; yeni aşama işaretleyince kendiliğinden döner</label></div>'+
     '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
       (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
@@ -2956,7 +2959,7 @@ function refreshSearch(){
 function dayList(s,d){
   var jobs=dayJobs(s,d),q=fold(VIEW.dq||"");
   // 2.24: ara verilen işler en alta, kendi başlığıyla
-  var paused=jobs.filter(function(j){return !!idleSince(j,d);});   // 2.41: ara verildiği gün de en alta iner
+  var paused=jobs.filter(function(j){return idleNow(j,d);});
   if(paused.length&&!q){
     var act=jobs.filter(function(j){return paused.indexOf(j)<0;});
     return (act.length?'<div class="jobs">'+act.map(function(j){return jobCard(j,d);}).join("")+'</div>':'<p class="empty">Bu günde ara verilmemiş iş yok.</p>')+
@@ -3190,7 +3193,7 @@ ACT["sort-other"]=function(el){
 
 /* ============================ İş kartı ============================ */
 function badge(j,d){
-  if(idleSince(j,d))return '<button class="badge soon" lang="tr" data-a="kindmenu" data-j="'+j.id+'" data-d="'+d+'" aria-label="Durumu değiştir: Ara verildi">Ara verildi ▾</button>';
+  if(idleNow(j,d))return '<button class="badge soon" lang="tr" data-a="kindmenu" data-j="'+j.id+'" data-d="'+d+'" aria-label="Durumu değiştir: Ara verildi">Ara verildi ▾</button>';
   // 2.38: işin ilk günü "Started", sonraki günler "Ongoing" (raporla aynı)
   var k=kindAt(j,d),b={commenced:"Started",ongoing:"Ongoing",completed:"Completed",waiting:"Waiting"}[k]||"Soon";
   // 2.34: duruma basınca Ongoing / Waiting / Completed seçilir
@@ -3204,13 +3207,13 @@ ACT.kindmenu=function(el){
   if(s==="bekleme")opt.push(['go','Ongoing','Beklemeden çıkar, iş devam ediyor']);
   if(s==="tamam"&&doneToday)opt.push(['undo','Ongoing','Bugünkü tamamlamayı geri al']);
   if(s!=="bekleme"&&s!=="tamam")opt.push(['wait','Waiting','İşin tamamı beklemede']);
-  if(s!=="tamam"&&!idle)opt.push(['idle','Ara verildi','Sonraki aşamaya kadar ara ver: hemen ara verilenlere geçer, bugünün yapılanları rapora girer, yarından itibaren raporda görünmez; yeni aşama işaretleyince kendiliğinden döner']);
+  if(s!=="tamam"&&!idle)opt.push(['idle','Ara verildi','Hemen ara ver: bugünün ve yarının raporuna cümle yazılmaz; yeni aşama işaretleyince kendiliğinden döner']);
   if(s!=="tamam")opt.push(['done','Completed','Bütün aşamaları tamamla']);
   if(!opt.length){toast("Bu iş daha önceki bir günde tamamlandı");return;}
   modal('<h3>Durumu değiştir</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+opt.map(function(o){return '<button class="btn wide kindopt" data-m="'+o[0]+'"><b lang="en">'+o[1]+'</b> <small>'+o[2]+'</small></button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;touchJobDay(j.id,d);
     if(v==="go")setHold(j,d,false);
-    else if(v==="idle")put("w:"+j.id+":"+d,{v:true});
+    else if(v==="idle")put("w:"+j.id+":"+d,{v:true,now:true});
     else if(v==="resume")put("w:"+j.id+":"+d,{v:false});
     else if(v==="wait")setHold(j,d,true);
     else if(v==="done"){
