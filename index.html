@@ -303,7 +303,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.42";
+var APP_VER="2.43";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2838,7 +2838,16 @@ function readStageEditor(prev){
   var out=[],seen={};
   document.querySelectorAll("#f-stg .stg-g").forEach(function(b){
     var g=b.querySelector(".stg-gn").value.replace(/\s+/g," ").trim();
-    b.querySelectorAll(".stg-r").forEach(function(r){
+    var rows=Array.prototype.slice.call(b.querySelectorAll(".stg-r"));
+    // 2.43: altında aşama yazılmamış başlık kaybolmasın, kendisi tek aşama olur
+    var filled=rows.filter(function(r){return r.querySelector(".stg-n").value.trim();});
+    if(g&&!filled.length){
+      var r0=rows[0];
+      if(!r0){b.querySelector(".stg-list").insertAdjacentHTML("beforeend",stgRow(null));r0=b.querySelector(".stg-r");}
+      r0.querySelector(".stg-n").value=g;
+    }
+    rows=Array.prototype.slice.call(b.querySelectorAll(".stg-r"));
+    rows.forEach(function(r){
       var n=r.querySelector(".stg-n").value.replace(/\s+/g," ").trim();if(!n)return;
       var id=r.getAttribute("data-id")||"";
       if(!id||seen[id]){var base="a"+hashStr(norm(g+"|"+n)),k=2;id=base;while(seen[id]||(old[id]&&!r.getAttribute("data-id")))id=base+"_"+(k++);}
