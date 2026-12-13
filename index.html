@@ -301,7 +301,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.34";
+var APP_VER="2.35";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -492,7 +492,10 @@ function dayJobs(sid,d){
   var rank={commenced:0,ongoing:1,completed:2,waiting:3,planned:4};
   out.forEach(function(j){j._k=kindAt(j,d);});
   // 2.32: genel görünüm işleri en sonda, güverte sırasıyla arka arkaya (Tank Top, Main, Upper, Weather)
-  function gv(j){if(!isGeneralView(j))return 0;var i=["tank top","main","upper","weather"].findIndex(function(x){return norm(j.loc).indexOf(x)===0;});return 1+(i<0?9:i);}
+  // 2.35: güvertelerden sonra sintine kuyuları (Main Deck, Tank Top)
+  function gv(j){if(!isGeneralView(j))return 0;var l=norm(j.loc);
+    if(l.indexOf("bilge")>=0)return l.indexOf("main")>=0?6:7;
+    var i=["tank top","main","upper","weather"].findIndex(function(x){return l.indexOf(x)===0;});return 1+(i<0?9:i);}
   out.sort(function(a,b){return gv(a)-gv(b)||rank[a._k]-rank[b._k]||norm(a.loc+" "+a.title).localeCompare(norm(b.loc+" "+b.title),"tr");});
   return out;
 }
