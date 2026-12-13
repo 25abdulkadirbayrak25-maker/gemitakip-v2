@@ -296,13 +296,14 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .kindopt{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px}
 .kindopt small{font-weight:400;color:#475569}
 .stg-g{transition:background .3s}.stg-g.moved{background:#fef3c7}
+.badge.started{background:#ede9fe;color:#6d28d9}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.37";
+var APP_VER="2.38";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -3189,7 +3190,8 @@ ACT["sort-other"]=function(el){
 /* ============================ İş kartı ============================ */
 function badge(j,d){
   if(idleSince(j,d)&&idleSince(j,d)<d)return '<span class="badge soon" lang="tr">Ara verildi</span>';
-  var s=statusAt(j,d),b=s==="tamam"?"Completed":s==="devam"||s==="started"?"Ongoing":s==="bekleme"?"Waiting":"Soon";
+  // 2.38: işin ilk günü "Started", sonraki günler "Ongoing" (raporla aynı)
+  var k=kindAt(j,d),b={commenced:"Started",ongoing:"Ongoing",completed:"Completed",waiting:"Waiting"}[k]||"Soon";
   // 2.34: duruma basınca Ongoing / Waiting / Completed seçilir
   return '<button class="badge '+b.toLowerCase()+'" lang="en" data-a="kindmenu" data-j="'+j.id+'" data-d="'+d+'" aria-label="Durumu değiştir: '+b+'">'+b+' ▾</button>';
 }
