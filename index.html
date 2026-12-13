@@ -303,7 +303,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.38";
+var APP_VER="2.39";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1278,6 +1278,7 @@ function autoLine(j,d){
 // 2.18: Planlandı işaretli aşamalar yarınki plana yazılır: "PS Reduction Gear top cover dismounting will be started."
 function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stageReportName(j,s);});}
 function autoPlan(j,d){
+  if(idleSince(j,d))return "";   // 2.39: ara verilen işe "yarın devam edecek" cümlesi yazılmaz
   var pl=plannedStages(j,d);
   if(pl.length){
     var out=[],first=true;
@@ -1295,7 +1296,7 @@ function autoPlan(j,d){
   return ph.text+" will be "+word+".";
 }
 function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d);}
-function planLine(j,d){return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
+function planLine(j,d){if(idleSince(j,d))return "";return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
 function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;var w=idleSince(j,d);return !w||w===d;});}
 // ara verilen iş yarınki plana yazılmaz
 function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
@@ -2320,7 +2321,7 @@ function jobPage(jid,d){
       (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
       '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
-      (k==="completed"||k==="waiting"?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez.</p>':""):
+      (k==="completed"||k==="waiting"||idleSince(j,d)?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez.</p>':idleSince(j,d)?'<p class="hint">Ara verildi: yarınki plana cümle yazılmaz.</p>':""):
       '<label class="check"><input type="checkbox" data-c="tom" data-j="'+jid+'" data-d="'+d+'"'+(y.tom==="bitecek"?" checked":"")+'> Yarın bitecek</label><label>Yarınki plan cümlesi'+(y.plan?' <button class="link" data-a="auto" data-f="plan" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+'<textarea rows="2" lang="en" data-c="line" data-f="plan" data-j="'+jid+'" data-d="'+d+'">'+esc(planLine(j,d))+'</textarea></label>')+
       '<label>Süren sorun, İngilizce. Siz silene kadar her gün devam eder ve raporda Remarks bölümüne girer<textarea rows="2" lang="en" data-mic data-c="remark" data-j="'+jid+'" data-d="'+d+'">'+esc(remarkAt(jid,d))+'</textarea></label>'+
       '<label>Fotoğraf altı ek not (İngilizce)<textarea rows="2" lang="en" data-mic data-c="entry" data-f="xn" data-j="'+jid+'" data-d="'+d+'">'+esc(y.xn||"")+'</textarea></label>'+
