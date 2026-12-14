@@ -299,13 +299,15 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .badge.started{background:#ede9fe;color:#6d28d9}
 .newtag{font-style:normal;font-size:11px;font-weight:700;background:#dcfce7;color:#15803d;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:middle}
 .editbtn{margin-left:auto;margin-right:8px;display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:var(--navy);font-weight:700;font-size:14px;text-decoration:none}
+.kindopt.on{border-color:var(--navy);background:#eef2ff}
+.whyline{margin:4px 0 0;font-size:13px;color:#b91c1c;font-weight:600}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.45";
+var APP_VER="2.46";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -392,7 +394,7 @@ function index(){
     var r=DB.r[k];if(r.x)return;var p=k.split(":"),d=r.d;
     if(p[0]==="j"){var j=Object.assign({id:p[1]},d);IX.jobs[p[1]]=j;(IX.bySid[j.s]=IX.bySid[j.s]||[]).push(j);}
     else if(p[0]==="t"){var a=IX.t[p[1]]=IX.t[p[1]]||{};(a[p[2]]=a[p[2]]||[]).push({d:p[3],s:d.s});}
-    else if(p[0]==="h"){(IX.h[p[1]]=IX.h[p[1]]||[]).push({d:p[2],h:d.h});}
+    else if(p[0]==="h"){(IX.h[p[1]]=IX.h[p[1]]||[]).push({d:p[2],h:d.h,why:d.why||""});}
     else if(p[0]==="w"){(IX.w[p[1]]=IX.w[p[1]]||[]).push({d:p[2],v:d.v});}
     else if(p[0]==="y"){var ym=IX.y[p[1]]=IX.y[p[1]]||{};(ym[p[2]]=ym[p[2]]||{})[p[3]]=d.v;}
     else if(p[0]==="n"){(IX.n[p[1]]=IX.n[p[1]]||[]).push({d:p[2],v:d.v});}
@@ -532,7 +534,16 @@ function idleSince(j,d){
 // 2.42: iki tür ara: iş ekranındaki kutu yarından itibaren (bugünün cümlesi yazılır),
 // durum menüsündeki "Ara verildi" hemen (bugün de rapora girmez). Bu gün ara verilmiş görünür mü?
 function idleNow(j,d){var w=idleSince(j,d);if(!w)return false;if(w<d)return true;var r=get("w:"+j.id+":"+w);return !!(r&&r.now);}
-function setHold(j,d,on){put("h:"+j.id+":"+d,{h:!!on});}
+function setHold(j,d,on,why){var o={h:!!on};if(on&&why)o.why=why;put("h:"+j.id+":"+d,o);}
+// 2.46: bekleme nedeni ve başladığı gün
+var WAIT_WHY=[["spare parts","Yedek parça"],["service engineer","Servis mühendisi"],["class approval","Klas onayı"],["shipyard team","Tersane ekibi"],["owner decision","Şirket kararı"],["dry docking","Havuza giriş"],["undocking","Havuzdan çıkış"]];
+function holdInfo(j,d){
+  var a=index().h[j.id]||[],i=-1;a.forEach(function(x,k){if(x.d<=d)i=k;});
+  if(i<0||!a[i].h)return null;
+  var since=a[i].d,why=a[i].why||"";
+  for(var k=i-1;k>=0&&a[k].h;k--){since=a[k].d;if(!why)why=a[k].why||"";}
+  return {since:since,why:why};
+}
 function parseStages(text,old){
   var seen={},prev={},used={};old=old||[];old.forEach(function(s){prev[norm(s.n)]=prev[norm(s.n)]||s;});
   var names=String(text||"").split("\n").map(function(x){return x.trim();}).filter(Boolean),newSet={};
@@ -1249,6 +1260,7 @@ function forJob(loc,title){
 // ilk cümle "Ramp Flat Bar welding on the Main Deck Ramp", sonrakiler "Welding on the Upper Deck Ramp"
 function stagePhrase(loc,title,text,first){
   var t=enLower(title||"");
+  text=String(text||"").replace(/\bgas free\b/ig,function(m){return m.charAt(0)==="G"?"Gas freeing":"gas freeing";});   // 2.46
   if(text&&!enHasAction(text)&&enHasAction(t)){
     // yer adıysa (deck, ramp, room …) "on the"; parça adıysa eylem parçaya bağlanır:
     // "Sea water upper sea chest suction valve overhaul or renewing"
@@ -1381,15 +1393,35 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   milestonesOn(sid,d).forEach(function(m){dx.body+=dxPara(dxText("★ "+m[2],{b:true,sz:10,color:"7C3AED"}),{spacingAfter:30});});
   var c={commenced:0,ongoing:0,completed:0,waiting:0,planned:0},nw=0;jobs.forEach(function(j){if(!isGeneralView(j)){c[j._k]++;nw++;}});
   dx.body+=dxPara(dxText("Total work: "+nw+KIND_ORDER.map(function(k){return "   •   "+KIND[k].en+": "+c[k];}).join(""),{sz:9,color:"475569"}),{spacingAfter:60});
+  // 2.46: günün öne çıkanları
+  var real=jobs.filter(function(j){return !isGeneralView(j);});
+  var nm=function(j){return j.loc+" "+enLower(jobTitle(j));};
+  var hi=[];
+  var done=real.filter(function(j){return j._k==="completed";}),start=real.filter(function(j){return j._k==="commenced";});
+  var held=real.filter(function(j){var h=holdInfo(j,d);return j._k==="waiting"&&h&&h.since===d;});
+  var still=real.filter(function(j){var h=holdInfo(j,d);return j._k==="waiting"&&!(h&&h.since===d);});
+  if(done.length)hi.push({text:"Completed today ("+done.length+"): "+done.map(nm).join(", ")+".",bold:true});
+  if(start.length)hi.push({text:"Started today ("+start.length+"): "+start.map(nm).join(", ")+"."});
+  if(held.length)hi.push({text:"Put on hold today ("+held.length+"): "+held.map(function(j){var w=holdInfo(j,d).why;return nm(j)+(w?" – waiting for "+w:"");}).join(", ")+"."});
+  if(still.length){var by={};still.forEach(function(j){var w=(holdInfo(j,d)||{}).why||"other reasons";by[w]=(by[w]||0)+1;});
+    hi.push({text:"Still on hold ("+still.length+"): "+Object.keys(by).sort(function(a,b){return by[b]-by[a];}).map(function(w){return w+" "+by[w];}).join(", ")+"."});}
+  if(hi.length)dx.body+=dxSectionTable("Highlights of the Day",hi);
   dx.body+=dxHeading("Daily Progress Summary",{bdr:"EA7317",bookmark:A+"top"});
   var HB={b:true,color:"FFFFFF",sz:9};
   var rows=[["#","Location","Work","Status","Dates","Progress"].map(function(t){return {text:t,o:HB,shd:"0B1F33"};})];
   jobs.forEach(function(j,i){
     var has=photosOf(j.id).some(function(p){return p.d===d&&photos[p.id];}),tgt=has?A+"ph"+i:null;
+    // 2.46: bekleyen işte nedeni durumun altında küçük yazılır
+    function statusCell(j){
+      var w=j._k==="waiting"&&(holdInfo(j,d)||{}).why,r=dxText(KIND[j._k].en,{b:true,sz:9,color:KIND[j._k].c.slice(1),noLink:true});
+      if(!w)return L(KIND[j._k].en,{b:true,sz:9,color:KIND[j._k].c.slice(1)});
+      r+='<w:r><w:br/></w:r>'+dxText(w,{sz:7.5,color:"64748B",noLink:true});
+      return {runs:tgt?dxHyperlink(tgt,r):r};
+    }
     function L(text,o,jc){var cell=tgt?{runs:dxHyperlink(tgt,dxText(text,Object.assign({noLink:true},o)))}:{text:text,o:o};if(jc)cell.jc=jc;return cell;}
     rows.push([L(""+(i+1),{b:true,sz:9,color:tgt?"1D4ED8":"1A1A2E"},"center"),L(j.loc||"-",{sz:9}),L(jobTitle(j)||"-",{sz:9,color:tgt?"1D4ED8":"1A1A2E"}),
       // 2.45: genel görünüm işlerinde durum, tarih ve yüzde yazılmaz
-      isGeneralView(j)?L("",{sz:9}):L(KIND[j._k].en,{b:true,sz:9,color:KIND[j._k].c.slice(1)}),isGeneralView(j)?L("",{sz:9}):L(dateRange(j,d),{sz:9,color:"475569"}),isGeneralView(j)?L("",{sz:9}):L(progressAt(j,d)+"%",{b:true,sz:9},"center")]);
+      isGeneralView(j)?L("",{sz:9}):statusCell(j),isGeneralView(j)?L("",{sz:9}):L(dateRange(j,d),{sz:9,color:"475569"}),isGeneralView(j)?L("",{sz:9}):L(progressAt(j,d)+"%",{b:true,sz:9},"center")]);
   });
   dx.body+=dxTable(rows,[440,2300,3076,1420,1500,1130]);
   function lines(list,fn){
@@ -3278,12 +3310,14 @@ ACT.kindmenu=function(el){
   // 2.44: her durum bir kez; şu anki durum işaretli
   var cur=now?"paused":s==="tamam"?"completed":s==="bekleme"?"waiting":"ongoing";
   if(cur!=="ongoing"&&(cur!=="completed"||doneToday))opt.push(['go','Ongoing',cur==="completed"?'Bugünkü tamamlamayı geri al':cur==="paused"?'Aradan çıkar, iş devam ediyor':'Beklemeden çıkar, iş devam ediyor']);
-  if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede']);
+  if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede, nedenini seçeceksin']);
+  if(cur==="waiting")opt.push(['why','Waiting','Bekleme nedenini değiştir'+((holdInfo(j,d)||{}).why?': şu an '+esc(holdInfo(j,d).why):'')]);
   if(cur!=="paused"&&cur!=="completed")opt.push(['idle','Paused','Ara verildi: bugünün ve yarının raporuna cümle yazılmaz; yeni aşama işaretleyince kendiliğinden döner']);
   if(cur!=="completed")opt.push(['done','Completed','Bütün aşamaları tamamla']);
   if(!opt.length){toast("Bu iş daha önceki bir günde tamamlandı");return;}
   modal('<h3>Durumu değiştir</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+opt.map(function(o){return '<button class="btn wide kindopt" data-m="'+o[0]+'"><b lang="en">'+o[1]+'</b> <small>'+o[2]+'</small></button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;touchJobDay(j.id,d);
+    if(v==="wait"||v==="why"){askWaitWhy(j,d,idle);return;}
     if(v==="go"&&cur==="completed")v="undo";
     if(v==="go"){setHold(j,d,false);if(idle)put("w:"+j.id+":"+d,{v:false});}
     else if(v==="idle"){setHold(j,d,false);put("w:"+j.id+":"+d,{v:true,now:true});}
@@ -3395,14 +3429,14 @@ function jobCard(j,d,onPage,srch){
   var art='<article class="jcard'+(skip?" skip":"")+(onPage?"":" mini")+'" style="--c:'+ship(j.s).color+'" data-job="'+j.id+'">';
   var top='<span class="sec">'+esc(j.bolum||j.proje||"Bölüm yok")+'</span>';
   // 2.45: düzenle düğmesi işin üst kısmında
-  if(onPage)return art+'<div class="top">'+top+'<a class="editbtn" href="#/edit/'+j.id+'/'+d+'" aria-label="İş bilgilerini ve aşamaları düzenle">✎ Düzenle</a>'+badge(j,d)+'</div><div class="title">'+head+'</div>'+conds+prog+'<div class="gens">'+rows+'</div>'+
+  if(onPage)return art+'<div class="top">'+top+'<a class="editbtn" href="#/edit/'+j.id+'/'+d+'" aria-label="İş bilgilerini ve aşamaları düzenle">✎ Düzenle</a>'+badge(j,d)+'</div><div class="title">'+head+'</div>'+waitLine(j,d)+conds+prog+'<div class="gens">'+rows+'</div>'+
     (chips?'<div class="limits">'+chips+'</div>':"")+(j.note?'<p class="note">'+esc(j.note)+'</p>':"")+'</article>';
   // gün ekranında ve aramada küçük kart: not ve limitler yalnızca işin içinde
   var ck=(srch?"scard|":"card|")+j.id,open=srch&&VIEW.open[ck]===undefined?srch.open:!!VIEW.open[ck];
   var pct=groups.length?Math.round(done/groups.length*100):0,total=photosOf(j.id).length;
   return art+'<div class="top">'+(srch?'<span class="chips">'+shipChip(j.s)+top+'</span>':top)+'<span class="right">'+badge(j,d)+(srch?"":'<button class="x" data-a="sendback" data-j="'+j.id+'" data-d="'+d+'" aria-label="Listeye geri gönder">✕</button>')+'</span></div>'+
     // 2.29: işin adına basınca aşamalar açılır, tekrar basınca kapanır
-    '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+
+    '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+waitLine(j,d)+
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
     (open?conds+'<div class="gens">'+rows+'</div><div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
@@ -3443,6 +3477,26 @@ function phView(list){
   var ids=list.map(function(p){return p.id;});
   return '<button class="phv" data-a="view" data-list="'+ids.join(",")+'" data-id="'+ids[0]+'" aria-label="'+ids.length+' fotoğrafı gör">'+ic("img")+'<b>'+ids.length+'</b></button>';
 }
+
+// 2.46: bekleme nedeni seçimi; rapora İngilizce yazılır
+function askWaitWhy(j,d,idle){
+  var cur=(holdInfo(j,d)||{}).why||"";
+  modal('<h3>Neyi bekliyor?</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+
+    WAIT_WHY.map(function(w){return '<button class="btn wide kindopt'+(cur===w[0]?' on':'')+'" data-m="'+esc(w[0])+'"><b>'+esc(w[1])+'</b> <small lang="en">'+esc(w[0])+'</small></button>';}).join("")+
+    '<label>Başka bir neden, İngilizce<input id="ww-x" lang="en" placeholder="ör. hydraulic hoses" value="'+esc(WAIT_WHY.some(function(w){return w[0]===cur;})?"":cur)+'"></label>'+
+    '<button class="btn primary wide" data-m="__x">Yazdığım nedenle kaydet</button><button class="btn wide" data-m="__none">Neden belirtmeden beklemeye al</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    if(!v)return;
+    var why=v==="__x"?typed.trim():v==="__none"?"":v;
+    if(v==="__x"&&!why){toast("Neden yazılmadı");return;}
+    setHold(j,d,true,why);
+    if(idle)put("w:"+j.id+":"+d,{v:false});
+    saveNow();render(true);toast("Beklemede"+(why?": "+why:""));
+  });
+  var typed=(($("#ww-x")||{}).value)||"";
+  $("#ww-x").addEventListener("input",function(e){typed=e.target.value;});
+}
+
+function waitLine(j,d){var h=kindAt(j,d)==="waiting"&&holdInfo(j,d);return h&&h.why?'<p class="whyline">Bekliyor: <span lang="en">'+esc(h.why)+'</span></p>':"";}
 
 /* ============================ Sürükle bırak: başlık ve koşul ============================
    İş kaydında: q=[{id,q,o:[cevaplar]}], aşamada g (başlık), when={q,v}, after=[aşama id].
