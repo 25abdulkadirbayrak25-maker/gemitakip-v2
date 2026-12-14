@@ -301,14 +301,15 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .editbtn{margin-left:auto;margin-right:8px;display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:var(--navy);font-weight:700;font-size:14px;text-decoration:none}
 .kindopt.on{border-color:var(--navy);background:#eef2ff}
 .whyline{margin:4px 0 0;font-size:13px;color:#b91c1c;font-weight:600}
-#viewer .vrot{position:absolute;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));width:52px;height:46px;font-size:24px;background:rgba(255,255,255,.22);color:#fff;border:0;border-radius:12px}
+#viewer.vpick .vrot{position:absolute;top:auto;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));width:52px;height:46px;font-size:24px;background:rgba(255,255,255,.22);color:#fff;border:0;border-radius:12px}
+#viewer.vpick .vsel{bottom:calc(76px + env(safe-area-inset-bottom))}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.48";
+var APP_VER="2.49";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2472,7 +2473,7 @@ ACT.frompool=function(el){
   // büyük görünüm: seçim pencere kapanmadan yapılır
   function zoomPick(id){
     var ids=pool.map(function(p){return p.id;}),i=ids.indexOf(id);
-    var o=document.createElement("div");o.id="viewer";
+    var o=document.createElement("div");o.id="viewer";o.className="vpick";
     o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vsel" data-v="sel"></button><button class="vrot" data-v="rot" aria-label="90 derece çevir">↻</button>';
     document.body.appendChild(o);
     var img=o.querySelector("img"),msg=o.querySelector(".vmsg"),sb=o.querySelector(".vsel");
