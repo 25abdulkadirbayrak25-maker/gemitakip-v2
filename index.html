@@ -308,7 +308,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.47";
+var APP_VER="2.48";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1406,7 +1406,7 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   if(held.length)hi.push({text:"Put on hold today ("+held.length+"): "+held.map(function(j){var w=holdInfo(j,d).why;return nm(j)+(w?" – waiting for "+w:"");}).join(", ")+"."});
   if(still.length){var by={};still.forEach(function(j){var w=(holdInfo(j,d)||{}).why||"other reasons";by[w]=(by[w]||0)+1;});
     hi.push({text:"Still on hold ("+still.length+"): "+Object.keys(by).sort(function(a,b){return by[b]-by[a];}).map(function(w){return w+" "+by[w];}).join(", ")+"."});}
-  if(hi.length)dx.body+=dxSectionTable("Highlights of the Day",hi);
+  if(hi.length&&opt.hl)dx.body+=dxSectionTable("Highlights of the Day",hi);   // 2.48: isteğe bağlı
   dx.body+=dxHeading("Daily Progress Summary",{bdr:"EA7317",bookmark:A+"top"});
   var HB={b:true,color:"FFFFFF",sz:9};
   var rows=[["#","Location","Work","Status","Dates","Progress"].map(function(t){return {text:t,o:HB,shd:"0B1F33"};})];
@@ -2152,7 +2152,7 @@ function importJobs(sid,list){
 }
 
 /* ============================ Arayüz ============================ */
-var UI=Object.assign({ship:"all",month:null,repShip:"all",repStages:false},lsGet(K_UI,{}));
+var UI=Object.assign({ship:"all",month:null,repShip:"all",repStages:false,repHL:false},lsGet(K_UI,{}));
 function uiSet(o){Object.assign(UI,o);lsSet(K_UI,UI);}
 var VIEW={sel:{},q:"",lq:"",lf:"all",open:{},stab:"photos",dq:"",dqDay:"",back:"",pendingRender:false};
 var ACT={},CHG={};
@@ -2606,7 +2606,7 @@ function reportPage(d){
       '<div class="counts">'+KIND_ORDER.map(function(k){return '<span class="pill '+k+'">'+KIND[k].tr+" "+jobs.filter(function(j){return j._k===k;}).length+'</span>';}).join("")+'</div>'+
       box("Work done within the last 24 hours",done,"rep",reportLine)+box("Work planned for the next 24 hours",plan,"plan",planLine)+'</section>';
   });
-  body+='<label class="check"><input type="checkbox" data-c="repstages"'+(UI.repStages?" checked":"")+'> Sona aşama ve tarih tablosunu ekle (Stage Progress Record)</label><div id="repwarn"></div>'+
+  body+='<label class="check"><input type="checkbox" data-c="repstages"'+(UI.repStages?" checked":"")+'> Sona aşama ve tarih tablosunu ekle (Stage Progress Record)</label>'+'<label class="check"><input type="checkbox" data-c="rephl"'+(UI.repHL?" checked":"")+'> Başa günün öne çıkanlarını ekle (Highlights of the Day)</label><div id="repwarn"></div>'+
     '<button class="btn primary wide" data-a="word" data-d="'+d+'" data-mode="download">Word raporunu indir</button><button class="btn wide" data-a="word" data-d="'+d+'" data-mode="share">Paylaş</button>'+
     '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>';
   setTimeout(function(){
@@ -2619,6 +2619,7 @@ function reportPage(d){
 }
 ACT.repship=function(el){uiSet({repShip:el.dataset.v});render(true);};
 CHG.repstages=function(el){uiSet({repStages:el.checked});};
+CHG.rephl=function(el){uiSet({repHL:el.checked});};
 ACT["dl-report"]=function(el){toast("İndiriliyor…");downloadPhotos(el.dataset.ids.split(",")).then(function(){render(true);}).catch(function(e){toast(e.message);});};
 /* 2.20: günün fotoğrafları tek zip dosyası. Ad: rapor sırası, yer, iş, sıra. Ör. "03 PS Reduction Gear - Maintenance - 2.jpg" */
 function zipName(t){return String(t||"").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90);}
@@ -2653,7 +2654,7 @@ function makePhotoZip(sid,d,list){
 ACT.word=function(el){
   if(document.activeElement)document.activeElement.blur();
   var share=el.dataset.mode==="share";
-  buildReport(reportSids(),el.dataset.d,{stages:UI.repStages}).then(function(r){
+  buildReport(reportSids(),el.dataset.d,{stages:UI.repStages,hl:UI.repHL}).then(function(r){
     if(r.missing)toast(r.missing+" fotoğraf cihazda olmadığı için rapora girmedi");
     if(share){
       var file=new File([r.blob],r.name,{type:r.blob.type});
