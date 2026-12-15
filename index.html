@@ -303,13 +303,14 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .whyline{margin:4px 0 0;font-size:13px;color:#b91c1c;font-weight:600}
 #viewer.vpick .vrot{position:absolute;top:auto;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));width:52px;height:46px;font-size:24px;background:rgba(255,255,255,.22);color:#fff;border:0;border-radius:12px}
 #viewer.vpick .vsel{bottom:calc(76px + env(safe-area-inset-bottom))}
+.dayph{border-top:1px solid #e2e8f0;padding:8px 0}.dayph summary{cursor:pointer;padding:6px 0;font-size:15px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.50";
+var APP_VER="2.51";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2289,6 +2290,15 @@ function fileButtons(s,jid,d){
   // 2.25: tek düğme; sistemin seçicisi açılır, oradan Galeri seçilince 100 sınırı olmadan kaydırarak seçilir
   return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>';
 }
+// 2.51: işin öteki günlerdeki fotoğrafları gün gün; en yakın önceki gün açık
+function otherDaysPhotos(other,d){
+  if(!other.length)return "";
+  var by={};other.forEach(function(p){(by[p.d]=by[p.d]||[]).push(p);});
+  var days=Object.keys(by).sort().reverse(),firstPrev=days.filter(function(x){return x<d;})[0];
+  return '<div class="card pad"><h3>Önceki günlerin fotoğrafları <small>'+other.length+'</small></h3>'+days.map(function(x){
+    return '<details class="dayph" data-key="oldph-'+x+'"'+(x===firstPrev?" open":"")+'><summary><b>'+fmtShort(x)+'</b> · '+by[x].length+' fotoğraf'+(x>d?" · sonraki gün":"")+'</summary>'+photoGrid(by[x],"old"+x)+'</details>';
+  }).join("")+'</div>';
+}
 function photoGrid(list,key){
   if(!list.length)return "";
   var n=list.filter(function(p){return VIEW.sel[p.id];}).length,all=list.map(function(x){return x.id;}).join(",");
@@ -2426,7 +2436,7 @@ function jobPage(jid,d){
   var body='<div class="jobtop">'+shipChip(j.s)+'<small>%'+progressAt(j,d)+(j.proje?" · "+esc(j.proje):"")+(j.resp?" · "+esc(j.resp):"")+'</small></div>'+jobCard(j,d,true)+'<div class="card pad jobacts"><div class="row"><button class="btn" data-a="alldone" data-j="'+jid+'" data-d="'+d+'">Tümünü tamamla</button><a class="btn" href="#/flow/'+jid+'/'+d+'">Sürükleyerek düzenle</a></div>'+
     '<label class="check"><input type="checkbox" data-c="idle" data-j="'+jid+'" data-d="'+d+'"'+(idleSince(j,d)?" checked":"")+'> Yarından itibaren ara ver: bugünün cümlesi rapora yazılır, yarının plan cümlesi yazılmaz, yarından itibaren raporda görünmez; yeni aşama işaretleyince kendiliğinden döner</label></div>'+
     '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
-      (other.length?'<details data-key="oldph"><summary>Diğer günlerin fotoğrafları ('+other.length+')</summary>'+photoGrid(other,"old")+'</details>':"")+'</div>'+
+      '</div>'+otherDaysPhotos(other,d)+
     '<div class="card pad"><h3>Rapor</h3><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
       '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
       (k==="completed"||k==="waiting"||idleSince(j,d)?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez.</p>':idleSince(j,d)?'<p class="hint">Ara verildi: yarınki plana cümle yazılmaz.</p>':""):
