@@ -309,7 +309,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.49";
+var APP_VER="2.50";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -428,7 +428,8 @@ function setRemark(jid,d,text){
 }
 function lastAt(list,d){var r=null;if(list)for(var i=0;i<list.length&&list[i].d<=d;i++)r=list[i];return r;}
 // Aşamanın d günündeki durumu: {s, on:kayıt günü}
-function stageAt(jid,stid,d){var r=lastAt((index().t[jid]||{})[stid],d);return r?{s:r.s,on:r.d}:{s:"none",on:""};}
+// 2.50: "Başladı" yalnız o gün geçerli; ertesi günden itibaren "Devam ediyor" sayılır
+function stageAt(jid,stid,d){var r=lastAt((index().t[jid]||{})[stid],d);return r?{s:r.s==="started"&&r.d<d?"devam":r.s,on:r.d}:{s:"none",on:""};}
 function firstActivity(jid){
   var t=index().t[jid],f="";if(!t)return "";
   Object.keys(t).forEach(function(s){for(var i=0;i<t[s].length;i++){var r=t[s][i];if(r.s==="devam"||r.s==="tamam"||r.s==="started"){if(!f||r.d<f)f=r.d;break;}}});
@@ -477,6 +478,7 @@ function kindAt(j,d){
   if(s==="bekleme")return "waiting";
   if(s==="planlandi"||s==="soon")return "planned";
   var f=firstActivity(j.id);
+  if(f===d&&dayEntry(j.id,d).cont)return "ongoing";   // 2.50: kullanıcı "zaten başlamıştı" dedi
   return !f||f===d?"commenced":"ongoing";
 }
 // d gününde ekranda görünecek işler
@@ -1211,7 +1213,7 @@ function reportEntries(j,d){
   return groups.map(function(g){
     var s=combine(g.parts.map(function(p){return p.s;})),on="";
     g.parts.forEach(function(p){if(p.on>on)on=p.on;});
-    if(s==="devam"||s==="started")s=g.first===d?"started":"devam";
+    if(s==="devam"||s==="started")s=g.first===d&&!dayEntry(j.id,d).cont?"started":"devam";
     return {name:g.name,status:s,doneDate:s==="tamam"?on:"",ids:g.ids,grouped:!g.split&&(g.ids.length>1||byName["g|"+g.name]===g)};
   });
 }
@@ -3237,9 +3239,11 @@ function poolSuggestions(sid,d,onProgress){
   Object.keys(cand).forEach(function(jid){
     (ix.ph[jid]||[]).forEach(function(p){if(p.d===d&&p.ts)sameDay.push({j:jid,ts:p.ts});});
   });
+  // 2.50: fotoğrafların %96'sı o gün aşaması işaretlenmiş bir işe ait; bu işler güçlü öne çıkar
+  var marked={};
   Object.keys(DB.r).forEach(function(k){
     if(k.indexOf("t:")!==0||DB.r[k].x)return;
-    var a=k.split(":");if(a[3]===d&&cand[a[1]])marks.push({j:a[1],ts:DB.r[k].u});
+    var a=k.split(":");if(a[3]===d&&cand[a[1]]){marks.push({j:a[1],ts:DB.r[k].u});marked[a[1]]=1;}
   });
   var ids=[];pool.forEach(function(p){ids.push(p.id);});
   Object.keys(refs).forEach(function(jid){refs[jid].forEach(function(p){ids.push(p.id);});});
@@ -3257,12 +3261,15 @@ function poolSuggestions(sid,d,onProgress){
     groups.forEach(function(g){
       var sc=[];
       Object.keys(cand).forEach(function(jid){
-        var vis=0;
-        g.ids.forEach(function(pid){var fa=FP[pid];if(!fa)return;refs[jid].forEach(function(r){var fb=FP[r.id];if(!fb)return;var s=fpSim(fa,fb);if(s>vis)vis=s;});});
+        // 2.50: tek benzer resim yerine en benzer üç resmin ortalaması da sayılır; yakın günlerin resmi daha değerli
+        var vis=0,best=[];
+        g.ids.forEach(function(pid){var fa=FP[pid];if(!fa)return;refs[jid].forEach(function(r){var fb=FP[r.id];if(!fb)return;
+          var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(fpSim(fa,fb)*w);});});
+        if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
         var near=0;
         sameDay.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=10)near=Math.max(near,0.15*(1-m/10));}});
         marks.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=30)near=Math.max(near,0.1*(1-m/30));}});
-        var score=vis+near+(today[jid]?0.05:0);
+        var score=vis+near+(marked[jid]?0.25:today[jid]?0.08:0);
         sc.push({j:cand[jid],score:score,vis:vis});
       });
       sc.sort(function(a,b){return b.score-a.score;});
@@ -3335,6 +3342,9 @@ ACT.kindmenu=function(el){
   var opt=[],idle=idleSince(j,d),now=idleNow(j,d);
   // 2.44: her durum bir kez; şu anki durum işaretli
   var cur=now?"paused":s==="tamam"?"completed":s==="bekleme"?"waiting":"ongoing";
+  var kk=kindAt(j,d);
+  if(cur==="ongoing"&&kk==="commenced")opt.push(['cont','Ongoing','İş daha önce başlamıştı: bugün "devam ediyor" olarak yaz']);
+  if(cur==="ongoing"&&kk==="ongoing"&&dayEntry(j.id,d).cont)opt.push(['uncont','Started','İş bugün başladı olarak yaz']);
   if(cur!=="ongoing"&&(cur!=="completed"||doneToday))opt.push(['go','Ongoing',cur==="completed"?'Bugünkü tamamlamayı geri al':cur==="paused"?'Aradan çıkar, iş devam ediyor':'Beklemeden çıkar, iş devam ediyor']);
   if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede, nedenini seçeceksin']);
   if(cur==="waiting")opt.push(['why','Waiting','Bekleme nedenini değiştir'+((holdInfo(j,d)||{}).why?': şu an '+esc(holdInfo(j,d).why):'')]);
@@ -3345,6 +3355,13 @@ ACT.kindmenu=function(el){
     if(!v)return;touchJobDay(j.id,d);
     if(v==="wait"||v==="why"){askWaitWhy(j,d,idle);return;}
     if(v==="go"&&cur==="completed")v="undo";
+    if(v==="cont"||v==="uncont"){
+      setDayEntry(j.id,d,{cont:v==="cont"});
+      // bugünkü "başladı" işaretleri "devam ediyor" olur (ya da geri)
+      var tt=index().t[j.id]||{};Object.keys(tt).forEach(function(sid){tt[sid].forEach(function(r){
+        if(r.d===d&&r.s===(v==="cont"?"started":"devam")&&(v==="cont"||firstActivity(j.id)===d))put("t:"+j.id+":"+sid+":"+d,Object.assign({},get("t:"+j.id+":"+sid+":"+d),{s:v==="cont"?"devam":"started"}));});});
+      saveNow();render(true);return;
+    }
     if(v==="go"){setHold(j,d,false);if(idle)put("w:"+j.id+":"+d,{v:false});}
     else if(v==="idle"){setHold(j,d,false);put("w:"+j.id+":"+d,{v:true,now:true});}
     else if(v==="wait"){setHold(j,d,true);if(idle)put("w:"+j.id+":"+d,{v:false});}
