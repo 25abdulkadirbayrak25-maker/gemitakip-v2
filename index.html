@@ -310,7 +310,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.51";
+var APP_VER="2.52";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1663,14 +1663,39 @@ function fullForOutput(id){
     }).catch(function(){return u;});
   });
 }
+var MISSING_TH={};
+// 2.52: ekranda küçük resmi olmayan fotoğraflar varsa Drive'dan indirme düğmesi gösterilir
+function missingBar(){
+  clearTimeout(missingBar.t);missingBar.t=setTimeout(function(){
+    var ids=Object.keys(MISSING_TH).filter(function(id){return document.querySelector('[data-th="'+id+'"].remote');});
+    document.querySelectorAll(".missbar").forEach(function(b){b.remove();});
+    if(!ids.length)return;
+    var g=document.querySelector('[data-th="'+ids[0]+'"]');var grid=g&&g.closest(".pgrid,.grid,.photos")||g&&g.parentNode&&g.parentNode.parentNode;
+    if(!grid)return;
+    var b=document.createElement("div");b.className="missbar";
+    b.innerHTML='<p class="hint">'+ids.length+' fotoğrafın küçük resmi bu cihazda yok. Fotoğraflar Drive\'da duruyor.</p><button class="btn wide" data-a="getmissing" data-ids="'+ids.join(",")+'">Drive\'dan indir ('+ids.length+')</button>';
+    grid.parentNode.insertBefore(b,grid);
+  },400);
+}
+
 function paintThumbs(){
   if(THUMB_OBS)THUMB_OBS.disconnect();
   function fill(el){
     var id=el.getAttribute("data-th");
     idbGet("thumb",id).then(function(u){
+      if(u)return u;
+      // 2.52: küçük resim yoksa ama büyük resim bu cihazdaysa küçük resim yeniden üretilir
+      return idbGet("full",id).then(function(f){
+        if(!f)return null;
+        return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,240,0.7);if(img.close)img.close();return idbPut("thumb",id,t).then(function(){return t;});});
+      });
+    }).then(function(u){
       if(u){el.style.backgroundImage="url("+u+")";el.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";el.classList.remove("remote");}
-      else el.classList.add("remote");
-    }).catch(function(){});
+      else{el.classList.add("remote");MISSING_TH[id]=1;missingBar();}
+    }).catch(function(){
+      // okuma geçici olarak başarısız olduysa biraz sonra bir kez daha denenir
+      if(!el._again){el._again=1;setTimeout(function(){fill(el);},1500);}
+    });
   }
   var els=document.querySelectorAll("[data-th]");
   if(!window.IntersectionObserver){Array.prototype.forEach.call(els,fill);return;}
@@ -2937,6 +2962,13 @@ ACT.mic=function(b){
   r.onerror=function(e){toast(e.error==="not-allowed"?"Mikrofon izni verilmedi":e.error==="network"?"Sesle yazmak için internet gerekir":"Ses anlaşılamadı");};
   r.onend=function(){MIC=null;b.classList.remove("on");b.innerHTML='🎤 '+(t.lang==="tr"?"Türkçe söyle":"İngilizce söyle");};
   try{r.start();}catch(e){MIC=null;toast("Mikrofon açılamadı");}
+};
+
+ACT.getmissing=function(el){
+  var ids=el.dataset.ids.split(",");
+  if(!drvCfg().enabled||!tokenOk()){toast("Önce Ayarlar'dan Drive'a bağlanın");return;}
+  el.disabled=true;el.textContent="İndiriliyor…";
+  downloadPhotos(ids).then(function(){ids.forEach(function(id){delete MISSING_TH[id];});toast("İndirildi");render(true);},function(e){el.disabled=false;el.textContent="Tekrar dene";toast(e.message||"İndirilemedi");});
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
