@@ -310,13 +310,14 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 #mv-q{width:100%;min-height:44px;font-size:16px}
 .mvsec{margin:10px 0 4px;font-size:13px;color:#475569}
 .selbar{position:fixed;left:10px;right:10px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:40;max-width:620px;margin:0 auto;background:#fff;padding:8px;border-radius:12px;box-shadow:0 -4px 16px rgba(0,0,0,.12);flex-wrap:wrap}
+.thfail::after{content:"↻";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;color:#64748b}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.54";
+var APP_VER="2.55";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1523,11 +1524,12 @@ function idbReq(store,mode,fn,again){
     try{tx=db.transaction(store,mode);rq=fn(tx.objectStore(store));}catch(e){rej(e);return;}
     tx.oncomplete=function(){res(rq.result);};tx.onerror=tx.onabort=function(){rej(tx.error||new Error("aborted"));};
   });}).catch(function(e){
-    if(again>=2||!idbClosing(e)&&!(e&&e.message==="aborted"))throw e;
-    // bağlantıyı bırakıp yeniden aç ve isteği tekrarla
-    try{if(IDBP&&IDBP._db)IDBP._db.close();}catch(x){}
-    IDBP=null;
-    return new Promise(function(r){setTimeout(r,120*((again||0)+1));}).then(function(){return idbReq(store,mode,fn,(again||0)+1);});
+    if(again>=3||!idbClosing(e)&&!(e&&e.message==="aborted"))throw e;
+    // 2.55: bağlantı kesinlikle kapatılmaz. Eskiden burada kapatılıyordu; o anda süren öteki
+    // okumalar da "connection is closing" hatası verip zincirleme düşüyordu, küçük resimler kayboluyordu.
+    // Yalnız bağlantı zaten kapanmışsa (InvalidStateError) yenisi açılır.
+    if(e&&e.name==="InvalidStateError")IDBP=null;
+    return new Promise(function(r){setTimeout(r,150*((again||0)+1));}).then(function(){return idbReq(store,mode,fn,(again||0)+1);});
   });
 }
 function idbGet(s,k){return idbReq(s,"readonly",function(o){return o.get(k);});}
@@ -1684,11 +1686,17 @@ function missingBar(){
   },400);
 }
 
+// 2.55: küçük resimler en fazla 4'er 4'er okunur; telefonda yüzlerce eşzamanlı okuma veritabanını zorluyordu
+var THQ=[],THQ_N=0;
+function thLimit(fn){return new Promise(function(res,rej){THQ.push(function(){THQ_N++;fn().then(res,rej).then(done,done);});pump();});
+  function done(){THQ_N--;pump();}
+  function pump(){while(THQ_N<4&&THQ.length)THQ.shift()();}}
 function paintThumbs(){
   if(THUMB_OBS)THUMB_OBS.disconnect();
   function fill(el){
     var id=el.getAttribute("data-th");
-    idbGet("thumb",id).then(function(u){
+    if(!el.isConnected)return;
+    thLimit(function(){return idbGet("thumb",id);}).then(function(u){
       if(u)return u;
       // 2.52: küçük resim yoksa ama büyük resim bu cihazdaysa küçük resim yeniden üretilir
       return idbGet("full",id).then(function(f){
@@ -1699,8 +1707,10 @@ function paintThumbs(){
       if(u){el.style.backgroundImage="url("+u+")";el.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";el.classList.remove("remote");}
       else{el.classList.add("remote");MISSING_TH[id]=1;missingBar();}
     }).catch(function(){
-      // okuma geçici olarak başarısız olduysa biraz sonra bir kez daha denenir
-      if(!el._again){el._again=1;setTimeout(function(){fill(el);},1500);}
+      // okuma geçici olarak başarısız olduysa artan aralıklarla 4 kez daha denenir; sonra uygulamaya dönünce yeniden
+      el._again=(el._again||0)+1;
+      if(el._again<=4)setTimeout(function(){fill(el);},800*el._again);
+      else{el.classList.add("thfail");}
     });
   }
   var els=document.querySelectorAll("[data-th]");
@@ -1724,6 +1734,12 @@ function fixPortraitPool(){
     }).catch(function(){next();});
   })();
 }
+
+// 2.55: uygulamaya geri dönünce okunamamış küçük resimler yeniden denenir
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState!=="visible")return;
+  if(document.querySelector("[data-th].thfail"))setTimeout(paintThumbs,300);
+});
 
 /* ============================ İnternet sayacı ============================ */
 var NET=lsGet(K_NET,null)||{down:0,up:0,since:Date.now(),days:{},months:{}},NET_T=null;
@@ -2750,7 +2766,7 @@ function setPage(){
       '<div class="row"><button class="btn primary" data-a="drv-connect">'+(c.enabled?"Yeniden bağlan":"Bağlan")+'</button>'+(c.enabled?'<button class="btn" data-a="drv-sync">Şimdi eşitle</button><button class="btn" data-a="drv-off">Bağlantıyı kes</button>':"")+'</div>'+
       '<label>Drive dosya seçici API anahtarı<input data-c="pickerkey" value="'+esc(c.pickerKey||"")+'" autocomplete="off"></label>'+
       '<label class="check"><input type="checkbox" data-c="autoup"'+(c.autoUp?" checked":"")+'> Yeni fotoğraflar kendiliğinden yüklensin</label>'+
-      '<div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
+      '<button class="btn wide" data-a="thcheck">Küçük resimleri kontrol et ve onar</button><p class="hint" id="thcheck-out"></p><div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
     '<h3 class="sh">İnternet kullanımı</h3><div class="card pad"><div id="net-usage">'+netHTML()+'</div><p class="hint">Programın Drive için harcadığı yaklaşık veri.</p><button class="btn" data-a="net-reset">Sayacı sıfırla</button></div>'+
     '<h3 class="sh">Rapor ve yedek</h3><div class="card pad"><label>Word yazı tipi<input data-c="font" value="'+esc(docxFont())+'"></label>'+
       '<div class="row"><button class="btn" data-a="backup">Veri yedeği indir</button><label class="btn">Yedekten birleştir<input type="file" accept=".json" hidden data-c="restore"></label></div><p class="hint">Yedekte fotoğraf yoktur; fotoğraflar Drive eşitlemesiyle korunur.</p></div>'+
@@ -3000,6 +3016,25 @@ ACT.getmissing=function(el){
   if(!drvCfg().enabled||!tokenOk()){toast("Önce Ayarlar'dan Drive'a bağlanın");return;}
   el.disabled=true;el.textContent="İndiriliyor…";
   downloadPhotos(ids).then(function(){ids.forEach(function(id){delete MISSING_TH[id];});toast("İndirildi");render(true);},function(e){el.disabled=false;el.textContent="Tekrar dene";toast(e.message||"İndirilemedi");});
+};
+
+// 2.55: bu cihazdaki fotoğraf deposunu tarar; küçük resmi olmayanları büyük resimden üretir, olmayanları sayar
+ACT.thcheck=function(el){
+  var out=$("#thcheck-out");el.disabled=true;out.textContent="Taranıyor…";
+  var ids=Object.keys(DB.r).filter(function(k){return k.indexOf("p:")===0&&!DB.r[k].x;}).map(function(k){return k.slice(2);});
+  Promise.all([idbKeys("thumb"),idbKeys("full")]).then(function(r){
+    var th={},fu={};r[0].forEach(function(k){th[k]=1;});r[1].forEach(function(k){fu[k]=1;});
+    var miss=ids.filter(function(id){return !th[id];}),fix=miss.filter(function(id){return fu[id];}),remote=miss.filter(function(id){return !fu[id];});
+    var i=0,ok=0;
+    (function next(){
+      if(i>=fix.length){
+        out.textContent=ids.length+" fotoğraf kaydı · "+(ids.length-miss.length)+" küçük resim yerinde · "+ok+" tanesi büyük resimden onarıldı · "+remote.length+" tanesi bu cihazda hiç yok (başka cihazdan eklenmiş, Drive'dan indirilebilir).";
+        el.disabled=false;if(ok)render(true);return;
+      }
+      var id=fix[i++];out.textContent="Onarılıyor "+i+" / "+fix.length;
+      idbGet("full",id).then(function(f){return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,240,0.7);if(img.close)img.close();return idbPut("thumb",id,t);});}).then(function(){ok++;},function(){}).then(next);
+    })();
+  }).catch(function(e){out.textContent="Taranamadı: "+(e&&e.message||e);el.disabled=false;});
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
@@ -3264,7 +3299,7 @@ function fpOf(id){
   if(FP[id])return Promise.resolve(FP[id]);
   return idbGet("kv","fp:"+id).then(function(f){
     if(f){FP[id]=f;return f;}
-    return idbGet("thumb",id).then(function(u){
+    return thLimit(function(){return idbGet("thumb",id);}).then(function(u){
       if(!u)return null;
       return loadImage(dataUrlToBlob(u)).then(function(img){var f=fpCompute(img);if(img.close)img.close();FP[id]=f;idbPut("kv","fp:"+id,f).catch(function(){});return f;});
     });
