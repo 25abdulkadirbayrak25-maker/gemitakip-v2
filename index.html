@@ -317,7 +317,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.57";
+var APP_VER="2.58";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1675,7 +1675,27 @@ var MISSING_TH={},AUTO_DL={};
 /* 2.57: fotoğraf deposu teşhis kaydı. Küçük resimlerin neden kaybolduğunu bulmak için
    açılışta depo sayımları, silmeler, bağlantı olayları ve eksik görülen fotoğraflar yazılır. */
 function tlog(o){try{var a=JSON.parse(localStorage.getItem("ikg_tani")||"[]");o.t=new Date().toISOString().slice(5,19);a.push(o);if(a.length>400)a=a.slice(-400);localStorage.setItem("ikg_tani",JSON.stringify(a));}catch(e){}}
+/* 2.58: depo silinmesini yakalar. Aynı işaret hem fotoğraf veritabanına hem localStorage'a yazılır.
+   Biri durup öbürü yoksa telefon o depoyu silmiş demektir; kullanıcı hemen görür ki ne yaptığını hatırlasın. */
+function wipeCheck(){
+  var ls=null;try{ls=localStorage.getItem("ikg_born");}catch(e){}
+  return idbGet("kv","born").then(function(ib){
+    var now=new Date().toISOString(),seen=null;try{seen=localStorage.getItem("ikg_seen");}catch(e){}
+    if(ls&&!ib){tlog({ev:"SILINDI",what:"fotoğraf deposu",born:ls,lastSeen:seen});wipeWarn("Telefon bu uygulamanın fotoğraf deposunu silmiş. Kayıtlar ve uygulama ayarları duruyor."+(seen?" Uygulama en son "+seen.slice(0,16).replace("T"," ")+" saatinde sağlamdı.":""));}
+    else if(!ls&&ib){tlog({ev:"SILINDI",what:"localStorage",born:ib.t});wipeCheck.ls=1;}
+    else if(!ls&&!ib&&Object.keys(DB.r).length===0){wipeCheck.fresh=1;}
+    var b=ls||ib&&ib.t||now;
+    try{localStorage.setItem("ikg_born",b);}catch(e){}
+    return idbPut("kv","born",{t:b});
+  }).catch(function(e){tlog({ev:"born-hata",m:String(e&&e.message||e)});});
+}
+function wipeWarn(msg){
+  setTimeout(function(){modal('<h3>Fotoğraflar telefondan silinmiş</h3><p>'+esc(msg)+'</p><p class="hint">Drive\'a yüklenmiş fotoğraflar güvende. Bu uyarıdan hemen önce telefonda ne yaptığınızı hatırlarsanız sorunun kaynağını bulmamıza yarar: temizleyici uygulama, Chrome verisini silme, eski GemiTakip simgesini kaldırma gibi. Ardından Ayarlar\'dan teşhis kaydını Drive\'a gönderin.</p><button class="btn primary wide" data-m="">Tamam</button>',function(){});},1500);
+}
+setInterval(function(){try{localStorage.setItem("ikg_seen",new Date(Date.now()+3*3600e3).toISOString());}catch(e){}},60000);
 function tlogStart(){
+  wipeCheck();
+  try{localStorage.setItem("ikg_seen",new Date(Date.now()+3*3600e3).toISOString());}catch(e){}
   var recs=Object.keys(DB.r).filter(function(k){return k.indexOf("p:")===0&&!DB.r[k].x;});
   var mineIds=recs.filter(function(k){return DB.r[k].d.dv===devId();}).map(function(k){return k.slice(2);});
   Promise.all([idbKeys("thumb"),idbKeys("full"),navigator.storage&&navigator.storage.estimate?navigator.storage.estimate():Promise.resolve({}),navigator.storage&&navigator.storage.persisted?navigator.storage.persisted():Promise.resolve(null)]).then(function(r){
@@ -1700,7 +1720,7 @@ function missingBar(){
     var g=document.querySelector('[data-th="'+ids[0]+'"]');var grid=g&&g.closest(".pgrid,.grid,.photos")||g&&g.parentNode&&g.parentNode.parentNode;
     if(!grid)return;
     var b=document.createElement("div");b.className="missbar";
-    b.innerHTML='<p class="hint">'+ids.length+' fotoğrafın küçük resmi bu cihazda yok. Fotoğraflar Drive\'da duruyor.</p><button class="btn wide" data-a="getmissing" data-ids="'+ids.join(",")+'">Drive\'dan indir ('+ids.length+')</button>';
+    b.innerHTML='<p class="hint">'+ids.length+' fotoğrafın küçük resmi bu cihazda yok. Fotoğraflar Drive\'da duruyor.</p><button class="btn wide" data-a="getmissing" data-ids="'+ids.join(",")+'">Küçük resimleri getir, yaklaşık '+fmtNet(ids.length*20*1024)+'</button>';
     grid.parentNode.insertBefore(b,grid);
   },400);
 }
@@ -2045,10 +2065,38 @@ function missingLocal(){return idbKeys("full").then(function(have){var h={};have
 function downloadOne(id,fid,signal){
   return dfetch(API+"/files/"+fid+"?alt=media",{signal:signal},"blob").then(blobToDataUrl).then(function(u){return storePhoto(id,u.replace(/^data:[^;]*;/,"data:image/jpeg;"));});
 }
+/* 2.58: yalnız küçük resim. Drive her fotoğrafın küçük önizlemesini kendisi üretir; 15-25 KB indirilir,
+   tam fotoğraf 150 KB ve üstü. Önizleme alınamazsa o fotoğraf atlanır, tam fotoğrafa geçilmez. */
+function listThumbLinks(c){
+  return listAll("'"+c.photos+"' in parents and trashed=false","id,name,thumbnailLink").then(function(files){
+    var m={};files.forEach(function(f){if(f.thumbnailLink)m[f.name.replace(/\.jpg$/,"")]=f.thumbnailLink.replace(/=s\d+$/,"=s320");});return m;
+  });
+}
+function fetchThumb(id,link,signal){
+  function take(r){if(!r.ok)throw new Error("önizleme "+r.status);return r.blob();}
+  return fetch(link,{signal:signal}).then(take).catch(function(e){if(e&&e.name==="AbortError")throw e;return fetch(link,{signal:signal,headers:{Authorization:"Bearer "+DRV.token}}).then(take);})
+    .then(function(b){netCount("down",b.size);return loadImage(b);}).then(function(img){return idbPut("thumb",id,scaleTo(img,240,0.7));});
+}
+function downloadThumbs(ids){
+  if(DRV.dl.busy)return Promise.resolve();
+  if(!tokenOk())return Promise.reject(new Error("Önce Drive'a bağlanın"));
+  var dl=DRV.dl;dl.busy=true;dl.stopped=false;dl.done=0;dl.fail=0;dl.mode="th";dl.ctl=window.AbortController?new AbortController():null;dlRender();
+  return folders().then(listThumbLinks).then(function(m){
+    var todo=ids.filter(function(id){return m[id];});dl.total=todo.length;dl.absent=ids.length-todo.length;
+    var i=0;
+    function one(){
+      if(i>=todo.length||dl.stopped)return Promise.resolve();
+      var id=todo[i++];
+      return fetchThumb(id,m[id],dl.ctl&&dl.ctl.signal).then(function(){dl.done++;delete MISSING_TH[id];},function(e){if(e&&e.name==="AbortError")return;dl.fail++;if(dl.fail<=3)tlog({ev:"onizleme-hata",id:id,m:String(e&&e.message||e).slice(0,80)});}).then(function(){if(dl.done%10===0)dlRender();return one();});
+    }
+    return Promise.all([one(),one(),one()]);
+  }).then(function(){dl.busy=false;dl.mode="";tlog({ev:"onizleme-indir",ok:dl.done,fail:dl.fail});dlRender();paintThumbs();if(dl.fail&&!dl.done)throw new Error("Drive önizleme vermedi. Tam fotoğrafları indirebilirsiniz.");},
+  function(e){dl.busy=false;dl.mode="";dlRender();if(!dl.stopped)throw e;});
+}
 function downloadPhotos(ids){
   if(DRV.dl.busy)return Promise.resolve();
   if(!tokenOk())return Promise.reject(new Error("Önce Drive'a bağlanın"));
-  var dl=DRV.dl;dl.busy=true;dl.stopped=false;dl.done=0;dl.ctl=window.AbortController?new AbortController():null;
+  var dl=DRV.dl;dl.busy=true;dl.stopped=false;dl.done=0;dl.mode="";dl.ctl=window.AbortController?new AbortController():null;
   lsSet(K_DL,ids);dlRender();
   return folders().then(listRemotePhotos).then(function(m){
     var todo=ids.filter(function(id){return m[id];});dl.total=todo.length;dl.absent=ids.length-todo.length;
@@ -2065,12 +2113,17 @@ function downloadPhotos(ids){
 function stopDownload(){DRV.dl.stopped=true;if(DRV.dl.ctl)DRV.dl.ctl.abort();}
 function dlRender(){
   var el=document.getElementById("dl-box");if(!el)return;
-  missingLocal().then(function(miss){
+  Promise.all([missingLocal(),idbKeys("thumb")]).then(function(r){
+    var miss=r[0],th={};r[1].forEach(function(k){th[k]=1;});
+    var noth=livePhotoIds().filter(function(id){return !th[id];});
     var dl=DRV.dl,paused=lsGet(K_DL,[]).length>0;
-    var h='<div class="kv"><span>Bu cihazda olmayan fotoğraf</span><b>'+miss.length+'</b></div>';
-    if(miss.length&&!dl.busy)h+='<div class="hint">Tahmini indirme: '+fmtNet(miss.length*150*1024)+'. Siz basmadan hiçbir fotoğraf inmez.</div>';
-    if(dl.busy)h+='<div class="kv"><span>İndiriliyor</span><b>'+dl.done+' / '+dl.total+'</b></div><button class="btn warn" data-a="dl-stop">Durdur</button>';
-    else if(miss.length)h+='<button class="btn" data-a="dl-start">'+(paused?"Devam et":"Fotoğrafları indir")+'</button>';
+    var h='<div class="kv"><span>Küçük resmi olmayan fotoğraf</span><b>'+noth.length+'</b></div><div class="kv"><span>Tam hali bu cihazda olmayan</span><b>'+miss.length+'</b></div>';
+    if(!dl.busy&&(miss.length||noth.length))h+='<div class="hint">Siz basmadan hiçbir şey inmez. Küçük resimler yalnız ekranda görmek içindir; rapora tam fotoğraf girer, rapor eksikleri ayrıca sorar.</div>';
+    if(dl.busy)h+='<div class="kv"><span>'+(dl.mode==="th"?"Küçük resim iniyor":"İndiriliyor")+'</span><b>'+dl.done+' / '+dl.total+'</b></div><button class="btn warn" data-a="dl-stop">Durdur</button>';
+    else{
+      if(noth.length)h+='<button class="btn" data-a="dl-th">Küçük resimleri getir, yaklaşık '+fmtNet(noth.length*20*1024)+'</button>';
+      if(miss.length)h+='<button class="btn" data-a="dl-start">'+(paused?"Tam fotoğraflara devam et":"Tam fotoğrafları indir, yaklaşık "+fmtNet(miss.length*150*1024))+'</button>';
+    }
     el.innerHTML=h;
   });
 }
@@ -2912,6 +2965,7 @@ ACT["drv-off"]=function(){drvSave({enabled:false});DRV.token=null;try{sessionSto
 ACT["up-now"]=function(){if(!drvCfg().enabled){toast("Önce Drive'a bağlanın");return;}sync("photos").then(function(){toast(DRV.err||"Yükleme bitti");});};
 ACT["up-stop"]=function(){DRV.upStop=true;drvSave({autoUp:false});toast("Yükleme durduruldu");render(true);};
 ACT["dl-start"]=function(){missingLocal().then(function(ids){return downloadPhotos(ids);}).then(function(){if(DRV.dl.absent)toast(DRV.dl.absent+" fotoğraf Drive'da henüz yok");}).catch(function(e){toast(e.message);});};
+ACT["dl-th"]=function(){Promise.all([idbKeys("thumb")]).then(function(r){var th={};r[0].forEach(function(k){th[k]=1;});return downloadThumbs(livePhotoIds().filter(function(id){return !th[id];}));}).then(function(){var d=DRV.dl;toast(d.done+" küçük resim geldi"+(d.fail?", "+d.fail+" gelmedi":""));render(true);}).catch(function(e){toast(e.message);});};
 ACT["dl-stop"]=function(){stopDownload();toast("İndirme durduruldu");};
 ACT["net-reset"]=function(){NET={down:0,up:0,since:Date.now(),days:{},months:{}};lsSet(K_NET,NET);render(true);};
 ACT.backup=function(){downloadBlob("v2-gemitakip-yedek-"+todayISO()+".json",new Blob([dataText()],{type:"application/json"}));};
@@ -3044,7 +3098,8 @@ ACT.getmissing=function(el){
   var ids=el.dataset.ids.split(",");
   if(!drvCfg().enabled||!tokenOk()){toast("Önce Ayarlar'dan Drive'a bağlanın");return;}
   el.disabled=true;el.textContent="İndiriliyor…";
-  downloadPhotos(ids).then(function(){ids.forEach(function(id){delete MISSING_TH[id];});toast("İndirildi");render(true);},function(e){el.disabled=false;el.textContent="Tekrar dene";toast(e.message||"İndirilemedi");});
+  // 2.58: önce yalnız küçük resim; tam fotoğraf rapor hazırlanırken sorulur
+  downloadThumbs(ids).then(function(){ids.forEach(function(id){delete MISSING_TH[id];});toast("İndirildi");render(true);},function(e){el.disabled=false;el.textContent="Tekrar dene";toast(e.message||"İndirilemedi");});
 };
 
 // 2.55: bu cihazdaki fotoğraf deposunu tarar; küçük resmi olmayanları büyük resimden üretir, olmayanları sayar
