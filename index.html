@@ -304,13 +304,14 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 #viewer.vpick .vrot{position:absolute;top:auto;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));width:52px;height:46px;font-size:24px;background:rgba(255,255,255,.22);color:#fff;border:0;border-radius:12px}
 #viewer.vpick .vsel{bottom:calc(76px + env(safe-area-inset-bottom))}
 .dayph{border-top:1px solid #e2e8f0;padding:8px 0}.dayph summary{cursor:pointer;padding:6px 0;font-size:15px}
+.warnline{background:#fef3c7;color:#92400e;border-radius:10px;padding:8px 10px;font-size:14px;margin:6px 0}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.52";
+var APP_VER="2.53";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2393,8 +2394,12 @@ ACT.movesel=function(el){
   function b(j){return '<button class="btn wide left" data-m="'+j.id+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}
   modal('<h3>Hangi işe taşınsın?</h3><div class="pick">'+jobs.map(b).join("")+'</div>'+
     (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<details><summary>Listedeki diğer işler ('+rest.length+')</summary><div class="pick">'+rest.map(b).join("")+'</div></details>'+
-    '<button class="btn wide" data-m="_pool">Günün havuzuna</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    '<button class="btn wide" data-m="_pool">Günün havuzuna</button>'+
+    // 2.53: yanlış gemiye eklenmiş fotoğraflar öteki geminin havuzuna taşınabilir
+    activeShips().filter(function(x){return x!==first.s;}).map(function(x){return '<button class="btn wide" data-m="_ship:'+x+'">'+esc(ship(x).name)+' havuzuna</button>';}).join("")+
+    '<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;
+    if(v.indexOf("_ship:")===0){var to=v.slice(6);ids.forEach(function(id){patch("p:"+id,{j:"",s:to});delete VIEW.sel[id];});saveNow();render(true);toast(ids.length+" fotoğraf "+ship(to).name+" havuzuna taşındı");return;}
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool")setDayEntry(v,first.d,{on:true});
     saveNow();render(true);
@@ -2487,13 +2492,15 @@ CHG.tom=function(el){setDayEntry(el.dataset.j,el.dataset.d,{tom:el.checked?"bite
 CHG.skip=function(el){setDayEntry(el.dataset.j,el.dataset.d,{skip:el.checked});};
 ACT.auto=function(el){var o={};o[el.dataset.f]="";setDayEntry(el.dataset.j,el.dataset.d,o);render(true);};
 ACT.frompool=function(el){
-  var j=job(el.dataset.j),d=el.dataset.d,pool=poolOf(j.s,d),sel={};
+  var j=job(el.dataset.j),d=el.dataset.d,pool=poolOf(j.s,d),sel={},from="";
+  // 2.53: bu geminin havuzu boşsa öteki geminin o günkü havuzu gösterilir (yanlış gemiye eklenmiş olabilir)
+  if(!pool.length){activeShips().forEach(function(x){if(x!==j.s&&!pool.length&&poolOf(x,d).length){pool=poolOf(x,d);from=x;}});}
   if(!pool.length){toast("Bu günün havuzunda fotoğraf yok");return;}
   // 2.28: kaydet düğmesi hep altta görünür; her fotoğrafta büyütme düğmesi
-  modal('<h3>Havuzdan seçin</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+' · büyütmek için ⤢</p><button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>'+
+  modal('<h3>Havuzdan seçin</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+' · büyütmek için ⤢</p>'+(from?'<p class="warnline">'+esc(ship(j.s).name)+' havuzu boş. Bu fotoğraflar '+esc(ship(from).name)+' havuzunda; seçtiklerin bu işe ve gemiye geçer.</p>':'')+'<button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>'+
     '<div class="mfoot"><button class="btn primary" data-m="ok" id="pk-ok">İşe kaydet</button><button class="btn" id="pk-rot" type="button">↻ Çevir</button><button class="btn" data-m="">Vazgeç</button></div>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
-    ids.forEach(function(id){patch("p:"+id,{j:j.id});});if(ids.length){touchJobDay(j.id,d);toast(ids.length+" fotoğraf işe eklendi");}saveNow();render(true);
+    ids.forEach(function(id){patch("p:"+id,{j:j.id,s:j.s});});if(ids.length){touchJobDay(j.id,d);toast(ids.length+" fotoğraf işe eklendi");}saveNow();render(true);
   });
   var M=$("#modal");
   function count(){var n=pool.filter(function(p){return sel[p.id];}).length;var b=$("#pk-ok");if(b)b.textContent=n?"İşe kaydet ("+n+")":"İşe kaydet";
