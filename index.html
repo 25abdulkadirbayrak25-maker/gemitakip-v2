@@ -327,13 +327,16 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .cardph{margin:10px 0 4px}
 #viewer .vout{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));min-width:150px;padding:0 18px;font-size:16px;font-weight:700;background:#b91c1c}
 #viewer [hidden]{display:none}
+
+/* 2.61: açılan kartta Düzenle düğmesi */
+.foldrow{flex-wrap:wrap}.foldrow .more-link{flex:1 1 100%}.foldrow .fold-edit,.foldrow .fold-up{flex:1 1 0}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.60";
+var APP_VER="2.61";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1290,7 +1293,10 @@ function forJob(loc,title){
 function stagePhrase(loc,title,text,first){
   var t=enLower(title||"");
   text=String(text||"").replace(/\bgas free\b/ig,function(m){return m.charAt(0)==="G"?"Gas freeing":"gas freeing";});   // 2.46
-  if(text&&!enHasAction(text)&&enHasAction(t)){
+  // 2.61: "Preparation", "Protection", "Measurement" gibi etkinlik adları parça sayılmaz;
+  // "Preparation for the Bridge Wing Sunshade renewing" olur, "Preparation renewing" olmaz
+  var activity=/(tion|ment|ance|ence|sis)$/i.test(String(text||"").trim());
+  if(text&&!activity&&!enHasAction(text)&&enHasAction(t)){
     // yer adıysa (deck, ramp, room …) "on the"; parça adıysa eylem parçaya bağlanır:
     // "Sea water upper sea chest suction valve overhaul or renewing"
     var place=/\b(deck|decks|ramp|ramps|room|rooms|area|areas|hold|tunnel|side|station|top|bottom|space|compartment|platform|level|flat|alley|store|workshop|bay)$/i.test(text.trim());
@@ -1317,7 +1323,10 @@ function itemStageSentences(it,d,withLoc,mainKind){
   activeEntries(it,d).forEach(function(e){groups[e.status].push(e.name.trim());});
   var out=[],locUsed=!withLoc;
   [["started","commenced"],["devam","ongoing"],["tamam","completed"]].forEach(function(pair){
-    var names=groups[pair[0]];if(!names.length)return;
+    var names=groups[pair[0]];
+    // 2.61: iş bittiği gün başlıkta zaten geçen aşama yazılmaz ("... and clearance measurement have been carried out. Clearance measurement …")
+    if(mainKind==="completed"){var nt=norm(it.title||"");names=names.filter(function(n){return nt.indexOf(norm(n))<0;});}
+    if(!names.length)return;
     if(mainKind===pair[1]&&names.length>=total)return;
     var chunks=stageChunks(names);
     chunks.forEach(function(c){var grp=c[0],gi=c[1],one=c[2];
@@ -1350,8 +1359,10 @@ function autoLine(j,d){
   // 2.12: aşama sayısı ne olursa olsun aşamalar yazılır; sıra başladı, devam ediyor, tamamlandı
   var general=GENERAL_TITLE.test((it.title||"").trim())||!(it.title||"").trim();
   if(kind==="completed"&&act.length){
-    add(itemMainSentence(it,kind));
-    itemStageSentences(it,d,false,kind).forEach(add);   // iş bittiği gün tamamlanan aşamalar da yazılır
+    // 2.61: önce aşamalar, sonra iş: "Oil filling and test run have been completed and the STB Reduction Gear maintenance has been completed."
+    var ms=itemMainSentence(it,kind),ss=itemStageSentences(it,d,false,kind);
+    if(ss.length===1&&/been completed\.$/.test(ss[0])&&ms)add(ss[0].replace(/\.$/,"")+" and the "+ms);
+    else{add(ms);ss.forEach(add);}
   }else if(kind==="completed"||kind==="waiting"||!act.length){
     add(itemMainSentence(it,kind));
   }else if(general){
@@ -1362,7 +1373,17 @@ function autoLine(j,d){
     if(st.length)st.forEach(add);else add(itemMainSentence(it,kind));
   }
   limitSentences(j,d).forEach(add);
-  return parts.join(" ");
+  return enFix(parts.join(" "));
+}
+/* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
+var EN_TYPO={preperation:"preparation",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
+function enFix(t){
+  t=String(t||"").replace(/[A-Za-z]+/g,function(w){var f=EN_TYPO[w.toLowerCase()];if(!f)return w;return w.charAt(0)===w.charAt(0).toUpperCase()?f.charAt(0).toUpperCase()+f.slice(1):f;});
+  return t.replace(/No:\s?(\d+(?:,\s?\d+)*(?:,?\s(?:and|&)\s\d+)?)/g,function(m,list){
+    var n=list.split(/,\s?|\s(?:and|&)\s/).map(Number);if(n.length<3)return m;
+    for(var i=1;i<n.length;i++)if(n[i]!==n[i-1]+1)return m;
+    return "No:"+n[0]+" to "+n[n.length-1];
+  });
 }
 // 2.18: Planlandı işaretli aşamalar yarınki plana yazılır: "PS Reduction Gear top cover dismounting will be started."
 function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stageReportName(j,s);});}
@@ -1385,7 +1406,7 @@ function autoPlan(j,d){
   return ph.text+" will be "+word+".";
 }
 function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d);}
-function planLine(j,d){if(idleSince(j,d))return "";return (dayEntry(j.id,d).plan||"").trim()||autoPlan(j,d);}
+function planLine(j,d){if(idleSince(j,d))return "";return (dayEntry(j.id,d).plan||"").trim()||enFix(autoPlan(j,d));}
 function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;return !idleNow(j,d);});}
 // ara verilen iş yarınki plana yazılmaz
 function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
@@ -1795,6 +1816,8 @@ function missingBar(){
       if(!grid||!grid.parentNode)return;
       // 2.60: çubuk fotoğraf bölümünün en üstüne konur, grup başlığıyla fotoğrafların arasına girmez
       var box=grid.closest("details,.card,.cardph,.sheet")||grid.parentNode,first=box.querySelector(".seltools,.phgrp,.pgrid")||grid;
+      // 2.61: sayı ve indirilecekler yalnız çubuğun durduğu bölümün fotoğrafları
+      ids=ids.filter(function(id){return box.querySelector('[data-th="'+id+'"]');});if(!ids.length)return;
       var b=document.createElement("div");b.className="missbar";
       b.innerHTML=DRV.dl.busy?'<p class="hint dlprog">'+dlText()+'</p>':'<p class="hint">'+ids.length+' fotoğraf bu cihazda yok. Fotoğraflar Drive\'da duruyor.</p><button class="btn primary wide" data-a="getmissing" data-ids="'+ids.join(",")+'">Drive\'dan indir, yaklaşık '+fmtNet(ids.length*PHOTO_KB*1024)+'</button>';
       first.parentNode.insertBefore(b,first);
@@ -2910,7 +2933,8 @@ function reportPage(d){
     '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>'+
     '<label class="check"><input type="checkbox" data-c="repsmall"'+(UI.repSmall?" checked":"")+'> Küçük boyutlu rapor: fotoğraflar sıkıştırılır, mail ekine sığar</label>'+
     '<h3 class="sh">Mail ile gönder</h3><div class="card pad"><label>Alıcılar, virgülle ayırın<input type="email" multiple data-c="mailto" value="'+esc(UI.mailTo||"")+'" autocomplete="email"></label>'+
-    '<label>İmza<input data-c="mailsign" value="'+esc(UI.mailSign||"")+'" placeholder="Ör. Kadir, 3rd Engineer"></label>'+
+    '<label>Hitap<input data-c="mailhi" value="'+esc(UI.mailHi||"İyi günler çarkçıbaşım.")+'"></label>'+
+    '<label>İmza<input data-c="mailsign" value="'+esc(UI.mailSign||"")+'" placeholder="İsteğe bağlı, ör. Kadir"></label>'+
     '<label class="check"><input type="checkbox" data-c="mailzip"'+(UI.mailZip!==false?" checked":"")+'> Fotoğrafların zip dosyasını da gönder</label>'+
     '<button class="btn primary wide" data-a="mailrep" data-d="'+d+'">Drive\'a yükle ve maili hazırla</button>'+
     '<p class="hint">Rapor ve zip Drive\'da "GemiTakip v2 / Raporlar" klasörüne yüklenir. Maile dosya yerine indirme bağlantısı konur, böylece 25 MB ek sınırına takılmaz. Bağlantıyı alan herkes dosyayı açabilir.</p></div>';
@@ -2928,6 +2952,7 @@ CHG.rephl=function(el){uiSet({repHL:el.checked});};
 CHG.repsmall=function(el){uiSet({repSmall:el.checked});};
 CHG.mailto=function(el){uiSet({mailTo:el.value.trim()});};
 CHG.mailsign=function(el){uiSet({mailSign:el.value});};
+CHG.mailhi=function(el){uiSet({mailHi:el.value});};
 CHG.mailzip=function(el){uiSet({mailZip:el.checked});};
 /* 2.60: rapor ve fotoğraf zip'i Drive'a yüklenir, bağlantıyla paylaşılır, mail uygulaması hazır metinle açılır */
 ACT.mailrep=function(el){
@@ -2949,11 +2974,12 @@ ACT.mailrep=function(el){
   }).then(function(links){el.disabled=false;st(label);mailCompose(d,sids,links);},function(e){el.disabled=false;st("Tekrar dene");toast(e.message||"Gönderilemedi");});
 };
 function mailCompose(d,sids,links){
-  var dt=new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
-  var names=sids.map(function(s){return ship(s).name;}).join(" and ");
-  var subj=names+" - Daily Report - "+dt;
-  var body="Dear All,\n\nPlease find the daily progress report of "+names+" for "+dt+" at the link"+(links.length>1?"s":"")+" below.\n\n"+
-    links.map(function(l){return l.name+" - "+fmtNet(l.size)+"\n"+l.url;}).join("\n\n")+"\n\nBest regards,\n"+(UI.mailSign||"");
+  // 2.61: mail metni Türkçe; gemi adı ve tersane günü yazılır
+  var dt=d.split("-").reverse().join(".");
+  var names=sids.map(function(s){var yd=yardDay(s,d);return ship(s).name+(yd?" "+yd+". gün":"");});
+  var subj=sids.map(function(s){return ship(s).name;}).join(" ve ")+" "+(sids.length===1&&yardDay(sids[0],d)?yardDay(sids[0],d)+". Gün ":"")+"Raporu - "+dt;
+  var body=(UI.mailHi||"İyi günler çarkçıbaşım.")+"\n\n"+names.join(" ve ")+" raporu ve fotoğraflar ektedir.\n\n"+
+    links.map(function(l){return l.name+" - "+fmtNet(l.size)+"\n"+l.url;}).join("\n\n")+"\n\nİyi günler"+(UI.mailSign?"\n"+UI.mailSign:"");
   var href="mailto:"+encodeURIComponent(UI.mailTo||"").replace(/%2C/gi,",").replace(/%40/g,"@")+"?subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
   MAILTXT=subj+"\n\n"+body;
   modal('<h3>Drive\'a yüklendi</h3><p class="hint">'+links.map(function(l){return esc(l.name)+" · "+fmtNet(l.size);}).join("<br>")+'</p>'+
@@ -3886,7 +3912,7 @@ function jobCard(j,d,onPage,srch){
     // 2.29: işin adına basınca aşamalar açılır, tekrar basınca kapanır
     '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+waitLine(j,d)+
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
-    (open?conds+'<div class="gens">'+rows+'</div>'+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
+    (open?conds+'<div class="gens">'+rows+'</div>'+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><a class="btn fold-edit" href="#/edit/'+j.id+'/'+d+'">✎ Düzenle</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
