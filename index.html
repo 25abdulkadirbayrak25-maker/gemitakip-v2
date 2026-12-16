@@ -317,7 +317,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.55";
+var APP_VER="2.56";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1625,7 +1625,7 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
       return idbPut("full",id,full).then(function(){return idbPut("thumb",id,th);}).then(function(){
         var ms=EXIF_MS[f.name+"|"+f.size];delete EXIF_MS[f.name+"|"+f.size];
         // 2.47: havuza giren dik fotoğraf kendiliğinden 90° çevrilip yatay yapılır
-        var rec={s:sid,j:jid||"",d:pd,ts:(ms||f.lastModified||Date.now())};if(!jid&&img.height>img.width)rec.rot=90;
+        var rec={s:sid,j:jid||"",d:pd,ts:(ms||f.lastModified||Date.now()),dv:devId()};if(!jid&&img.height>img.width)rec.rot=90;
         put("p:"+id,rec);ok++;
         if(typeof fpFromImage==="function")fpFromImage(id,img);if(img.close)img.close();days[pd]=(days[pd]||0)+1;
       },function(e){if(img.close)img.close();throw e;});
@@ -1671,13 +1671,21 @@ function fullForOutput(id){
     }).catch(function(){return u;});
   });
 }
-var MISSING_TH={};
+var MISSING_TH={},AUTO_DL={};
+// 2.56: bu tarayıcının kısa kimliği; fotoğrafın hangi cihazda/uygulamada eklendiği anlaşılsın
+function devId(){var v="";try{v=localStorage.getItem("gt2-dev");if(!v){v=Math.random().toString(36).slice(2,6);localStorage.setItem("gt2-dev",v);}}catch(e){}return v;}
 // 2.52: ekranda küçük resmi olmayan fotoğraflar varsa Drive'dan indirme düğmesi gösterilir
 function missingBar(){
   clearTimeout(missingBar.t);missingBar.t=setTimeout(function(){
     var ids=Object.keys(MISSING_TH).filter(function(id){return document.querySelector('[data-th="'+id+'"].remote');});
     document.querySelectorAll(".missbar").forEach(function(b){b.remove();});
     if(!ids.length)return;
+    // 2.56: az sayıdaysa (20'ye kadar) Drive bağlıyken kendiliğinden indirilir
+    var auto=ids.filter(function(id){return !AUTO_DL[id];});
+    if(auto.length&&auto.length<=20&&drvCfg().enabled&&tokenOk()&&!DRV.dl.busy){
+      auto.forEach(function(id){AUTO_DL[id]=1;});
+      downloadPhotos(auto).then(function(){auto.forEach(function(id){delete MISSING_TH[id];});},function(){});
+    }
     var g=document.querySelector('[data-th="'+ids[0]+'"]');var grid=g&&g.closest(".pgrid,.grid,.photos")||g&&g.parentNode&&g.parentNode.parentNode;
     if(!grid)return;
     var b=document.createElement("div");b.className="missbar";
@@ -3028,8 +3036,14 @@ ACT.thcheck=function(el){
     var i=0,ok=0;
     (function next(){
       if(i>=fix.length){
-        out.textContent=ids.length+" fotoğraf kaydı · "+(ids.length-miss.length)+" küçük resim yerinde · "+ok+" tanesi büyük resimden onarıldı · "+remote.length+" tanesi bu cihazda hiç yok (başka cihazdan eklenmiş, Drive'dan indirilebilir).";
-        el.disabled=false;if(ok)render(true);return;
+        // 2.56: teşhis için bu cihazda eklenip de burada olmayanlar ayrıca sayılır
+        var mine=remote.filter(function(id){var r=get("p:"+id);return r&&r.dv===devId();}).length;
+        var txt=ids.length+" fotoğraf kaydı · "+(ids.length-miss.length)+" küçük resim yerinde · "+ok+" tanesi büyük resimden onarıldı · "+remote.length+" tanesi bu cihazda yok"+(mine?" · bunların "+mine+" tanesi BU cihazda eklenmişti":"")+" · cihaz kimliği "+devId();
+        var fin=function(extra){out.textContent=txt+(extra||"");el.disabled=false;if(ok)render(true);};
+        if(navigator.storage&&navigator.storage.estimate)Promise.all([navigator.storage.estimate(),navigator.storage.persisted?navigator.storage.persisted():Promise.resolve(null)]).then(function(r){
+          fin(" · depo "+Math.round((r[0].usage||0)/1048576)+" MB / "+Math.round((r[0].quota||0)/1048576)+" MB · kalıcı: "+(r[1]?"evet":"hayır"));},function(){fin();});
+        else fin();
+        return;
       }
       var id=fix[i++];out.textContent="Onarılıyor "+i+" / "+fix.length;
       idbGet("full",id).then(function(f){return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,240,0.7);if(img.close)img.close();return idbPut("thumb",id,t);});}).then(function(){ok++;},function(){}).then(next);
