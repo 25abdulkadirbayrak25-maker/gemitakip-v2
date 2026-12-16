@@ -316,13 +316,24 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 #dlpill{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:9999;background:#1d3b5c;color:#fff;border-radius:12px;padding:8px 10px;display:flex;gap:10px;align-items:center;box-shadow:0 3px 10px rgba(0,0,0,.35);font-size:14px}
 #dlpill span{flex:1}
 #dlpill button{background:#fff;color:#1d3b5c;border:0;border-radius:8px;padding:7px 12px;font-weight:600;font-size:14px}
+
+/* 2.60: fotoğraflar satırda 2, saat grupları, dokununca seçim */
+.pgrid{grid-template-columns:repeat(2,1fr);gap:8px}
+.ph .th{aspect-ratio:4/3;background-size:cover;background-position:center}
+.ph .tick{pointer-events:none;display:flex;align-items:center;justify-content:center}
+.phgrp{display:flex;align-items:center;justify-content:space-between;margin:14px 2px 6px;font-weight:700;color:#334155;font-size:14px;border-top:1px solid #e2e8f0;padding-top:10px}
+.phgrp:first-of-type{border-top:0;padding-top:0}
+.phgrp .link{font-weight:700}
+.cardph{margin:10px 0 4px}
+#viewer .vout{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));min-width:150px;padding:0 18px;font-size:16px;font-weight:700;background:#b91c1c}
+#viewer [hidden]{display:none}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.59";
+var APP_VER="2.60";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1497,7 +1508,10 @@ function reportPhotoIds(sids,d){
 // Döner: {blob, name, missing}
 function buildReport(sids,d,opt){
   var ids=reportPhotoIds(sids,d),photos={},missing=0;
-  return Promise.all(ids.map(function(id){return fullForOutput(id).then(function(u){if(u)photos[id]=u;else missing++;});})).then(function(){
+  opt=opt||{};
+  // 2.60: küçük boyut seçiliyse fotoğraflar 800 piksele indirilip sıkıştırılır; rapor yaklaşık üçte birine düşer
+  function shrink(u){return !u||!opt.small?u:loadImage(dataUrlToBlob(u)).then(function(img){var r=scaleTo(img,800,0.6);if(img.close)img.close();return r;}).catch(function(){return u;});}
+  return Promise.all(ids.map(function(id){return thLimit(function(){return fullForOutput(id).then(shrink);}).then(function(u){if(u)photos[id]=u;else missing++;});})).then(function(){
     var dx=dxNew();dx.footer={en:true};dxPara._bm=0;
     sids.forEach(function(sid,i){dxShipReport(dx,sid,d,photos,opt||{},i===0);});
     var nm=sids.map(function(s){return ship(s).name;}).join(" and ").replace(/[^\wğüşıöçĞÜŞİÖÇ .-]+/g," ").trim();
@@ -1578,7 +1592,7 @@ function scaleTo(img,max,q){
   return cv.toDataURL("image/jpeg",q);
 }
 function storePhoto(id,full){
-  return loadImage(dataUrlToBlob(full)).then(function(img){return idbPut("thumb",id,scaleTo(img,240,0.7));}).catch(function(){}).then(function(){return idbPut("full",id,full);});
+  return loadImage(dataUrlToBlob(full)).then(function(img){return idbPut("thumb",id,scaleTo(img,THUMB_PX,0.72));}).catch(function(){}).then(function(){return idbPut("full",id,full);});
 }
 var EXIF_MS={};
 // Fotoğrafın çekildiği gün: JPEG içindeki EXIF DateTimeOriginal, yoksa DateTime. Bulunamazsa null.
@@ -1621,17 +1635,65 @@ function exifDate(file){
     }
   }).catch(function(){return null;});
 }
+/* 2.60: dosya adındaki çekim zamanı, ör. 20261216_141523.jpg */
+/* 2.60: satırda 2 fotoğraf için küçük resimler 400 piksel. Eskiler, büyük hali cihazdaysa arka planda yenilenir. */
+var THUMB_PX=400;
+function upgradeThumbs(){
+  var done={};try{done=JSON.parse(localStorage.getItem("ikg_th400")||"{}");}catch(e){}
+  idbKeys("full").then(function(keys){
+    var todo=keys.filter(function(k){return !done[k];}),i=0,n=0;
+    function save(){try{localStorage.setItem("ikg_th400",JSON.stringify(done));}catch(e){}}
+    (function next(){
+      if(i>=todo.length||DRV.dl.busy){save();if(n)paintThumbs();return;}
+      var id=todo[i++];
+      idbGet("full",id).then(function(f){if(!f)return;return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,THUMB_PX,0.72);if(img.close)img.close();return idbPut("thumb",id,t);}).then(function(){done[id]=1;n++;});})
+        .catch(function(){}).then(function(){if(i%25===0)save();setTimeout(next,30);});
+    })();
+  }).catch(function(){});
+}
+function nameTs(n){var m=/(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})/.exec(n||"");if(!m)return 0;var t=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6]).getTime();return isNaN(t)?0:t;}
+/* 2.60: eklenmek istenen dosyalardan uygulamada zaten duranları bulur. Silinmiş fotoğraflar sayılmaz.
+   Yeni kayıtlarda ad ve boy karşılaştırılır; eski kayıtlarda çekim zamanı. */
+function findDupes(files){
+  var byNS={},byTs={};
+  Object.keys(DB.r).forEach(function(k){
+    if(k.indexOf("p:")!==0||DB.r[k].x)return;var p=DB.r[k].d||{},o=Object.assign({id:k.slice(2)},p);
+    if(p.fn)byNS[p.fn+"|"+p.sz]=o;if(p.ts)byTs[p.ts]=byTs[p.ts]||o;
+  });
+  var out=[];
+  return files.reduce(function(pr,f){return pr.then(function(){
+    var hit=byNS[f.name+"|"+f.size];if(hit){out.push({f:f,p:hit});return;}
+    return exifDate(f).then(function(){
+      var c=[EXIF_MS[f.name+"|"+f.size],nameTs(f.name),f.lastModified];
+      for(var i=0;i<c.length;i++){var h=c[i]&&byTs[c[i]];if(h&&!h.fn){out.push({f:f,p:h});return;}}
+    });
+  });},Promise.resolve()).then(function(){return out;});
+}
+/* 2.60: art arda çekilen fotoğraflar saat aralığına göre gruplanır; 3 dakikadan uzun ara yeni grup açar */
+function hhmm(ts){var x=new Date(ts);return ("0"+x.getHours()).slice(-2)+":"+("0"+x.getMinutes()).slice(-2);}
+function timeGroups(list){
+  var out=[],cur=null,none=[];
+  list.forEach(function(p){
+    var t=p.ts||0;if(!t){none.push(p);return;}
+    if(!cur||t-cur.last>180000){cur={items:[],first:t,last:t};out.push(cur);}
+    cur.items.push(p);cur.last=Math.max(cur.last,t);
+  });
+  out.forEach(function(g){g.label=hhmm(g.first)+(hhmm(g.last)!==hhmm(g.first)?" – "+hhmm(g.last):"");});
+  if(none.length)out.push({items:none,label:"Saati bilinmeyen"});
+  return out;
+}
 // Dosyaları sırayla ekler (bellek dolmasın). jid boşsa günün havuzuna girer.
 function addPhotoFiles(files,sid,jid,d,onProgress){
   var list=Array.prototype.slice.call(files),i=0,ok=0,bad=0,days={},why={},skipped=0,failed=[];
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
   function one(f,pd){
     return exifDate(f).then(function(){return loadImage(f);}).then(function(img){
-      var id=genId("f"),full=scaleTo(img,1000,0.8),th=scaleTo(img,240,0.7);
+      var id=genId("f"),full=scaleTo(img,1000,0.8),th=scaleTo(img,THUMB_PX,0.72);
       return idbPut("full",id,full).then(function(){return idbPut("thumb",id,th);}).then(function(){
         var ms=EXIF_MS[f.name+"|"+f.size];delete EXIF_MS[f.name+"|"+f.size];
         // 2.47: havuza giren dik fotoğraf kendiliğinden 90° çevrilip yatay yapılır
-        var rec={s:sid,j:jid||"",d:pd,ts:(ms||f.lastModified||Date.now()),dv:devId()};if(!jid&&img.height>img.width)rec.rot=90;
+        // 2.60: dosya adı ve boyu saklanır, aynı fotoğraf tekrar eklenince uyarılır; EXIF yoksa saat dosya adından okunur
+        var rec={s:sid,j:jid||"",d:pd,ts:(ms||nameTs(f.name)||f.lastModified||Date.now()),dv:devId(),fn:f.name||"",sz:f.size||0};if(!jid&&img.height>img.width)rec.rot=90;
         put("p:"+id,rec);ok++;
         if(typeof fpFromImage==="function")fpFromImage(id,img);if(img.close)img.close();days[pd]=(days[pd]||0)+1;
       },function(e){if(img.close)img.close();throw e;});
@@ -1731,9 +1793,11 @@ function missingBar(){
       var g=els.filter(function(e){return e&&e.offsetParent;})[0]||els[0];
       var grid=g&&(g.closest(".pgrid,.grid,.photos")||g.parentNode&&g.parentNode.parentNode);
       if(!grid||!grid.parentNode)return;
+      // 2.60: çubuk fotoğraf bölümünün en üstüne konur, grup başlığıyla fotoğrafların arasına girmez
+      var box=grid.closest("details,.card,.cardph,.sheet")||grid.parentNode,first=box.querySelector(".seltools,.phgrp,.pgrid")||grid;
       var b=document.createElement("div");b.className="missbar";
       b.innerHTML=DRV.dl.busy?'<p class="hint dlprog">'+dlText()+'</p>':'<p class="hint">'+ids.length+' fotoğraf bu cihazda yok. Fotoğraflar Drive\'da duruyor.</p><button class="btn primary wide" data-a="getmissing" data-ids="'+ids.join(",")+'">Drive\'dan indir, yaklaşık '+fmtNet(ids.length*PHOTO_KB*1024)+'</button>';
-      grid.parentNode.insertBefore(b,grid);
+      first.parentNode.insertBefore(b,first);
     }).catch(function(){});
   },400);
 }
@@ -1753,7 +1817,7 @@ function paintThumbs(){
       // 2.52: küçük resim yoksa ama büyük resim bu cihazdaysa küçük resim yeniden üretilir
       return idbGet("full",id).then(function(f){
         if(!f)return null;
-        return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,240,0.7);if(img.close)img.close();return idbPut("thumb",id,t).then(function(){return t;});});
+        return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,THUMB_PX,0.72);if(img.close)img.close();return idbPut("thumb",id,t).then(function(){return t;});});
       });
     }).then(function(u){
       if(u){el.style.backgroundImage="url("+u+")";el.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";el.classList.remove("remote");}
@@ -2165,6 +2229,23 @@ function dlRender(){
   });
 }
 
+/* 2.60: rapor klasörü, büyük dosya yükleme ve bağlantıyla paylaşma */
+function reportFolder(){return folders().then(function(c){if(c.reports)return c.reports;return findFolder("Raporlar",c.root).then(function(id){drvSave({reports:id});return id;});});}
+function bigUpload(meta,blob){
+  var type=blob.type||"application/octet-stream";
+  return fetch(UPAPI+"/files?uploadType=resumable&fields=id",{method:"POST",headers:{Authorization:"Bearer "+DRV.token,"Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Type":type},body:JSON.stringify(meta)}).then(function(r){
+    if(r.status===401){DRV.token=null;throw new Error("Drive oturumu doldu, tekrar basın");}
+    if(!r.ok)return r.text().then(function(t){throw new Error("Drive "+r.status+": "+t.slice(0,80));});
+    var loc=r.headers.get("Location");
+    if(!loc)return multipart(meta,new Blob([blob],{type:type})).then(function(j){return j.id;});
+    return fetch(loc,{method:"PUT",headers:{"Content-Type":type},body:blob}).then(function(r2){
+      if(!r2.ok)return r2.text().then(function(t){throw new Error("Yükleme "+r2.status+": "+t.slice(0,80));});
+      netCount("up",blob.size);return r2.json().then(function(j){return j.id;});
+    });
+  });
+}
+function shareAnyone(id){return dfetch(API+"/files/"+id+"/permissions?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:"reader",type:"anyone"})});}
+
 /* ============================ Excel'den iş listesi (kütüphanesiz) ============================ */
 // ZIP merkez dizininden dosyaları okur
 function unzip(bytes){
@@ -2428,7 +2509,7 @@ function dayPage(d){
       (missed.length?'<button class="banner" data-a="add-missed" data-s="'+s+'" data-d="'+d+'">Planlanıp başlamamış '+missed.length+' iş var · bu güne al</button>':"")+
       '<div data-daylist="'+s+'">'+dayList(s,d)+'</div>'+
       '<details class="card pad" data-key="pool-'+s+'"'+(pool.length?" open":"")+'><summary>'+ic("img")+' Fotoğraf havuzu ('+pool.length+')</summary>'+
-        '<div class="row">'+fileButtons(s,"",d)+(pool.length?'<a class="btn primary" href="#/dagit/'+s+'/'+d+'">Önerilerle dağıt</a>':"")+'</div>'+photoGrid(pool,"pool-"+s)+'</details>'+
+        '<div class="row">'+fileButtons(s,"",d)+(pool.length?'<a class="btn primary" href="#/dagit/'+s+'/'+d+'">Önerilerle dağıt</a>':"")+'</div>'+photoGrid(pool,"pool-"+s,{group:true})+'</details>'+
       '<details class="card pad" data-key="notes-'+s+'"><summary>Günün ek notları'+(note.notes||note.planExtra?" •":"")+'</summary>'+
         '<label>Yarın için ek maddeler (İngilizce, her satır bir madde)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="planExtra" data-s="'+s+'" data-d="'+d+'">'+esc(note.planExtra||"")+'</textarea></label>'+
         '<label>Raporun sonuna eklenecek notlar (İngilizce)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="notes" data-s="'+s+'" data-d="'+d+'">'+esc(note.notes||"")+'</textarea></label></details></section>';
@@ -2455,14 +2536,17 @@ function otherDaysPhotos(other,d){
     return '<details class="dayph" data-key="oldph-'+x+'"'+(x===firstPrev?" open":"")+'><summary><b>'+fmtShort(x)+'</b> · '+by[x].length+' fotoğraf'+(x>d?" · sonraki gün":"")+'</summary>'+photoGrid(by[x],"old"+x)+'</details>';
   }).join("")+'</div>';
 }
-function photoGrid(list,key){
-  if(!list.length)return "";
-  var n=list.filter(function(p){return VIEW.sel[p.id];}).length,all=list.map(function(x){return x.id;}).join(",");
-  // 2.23: hepsini seç / seçimi kaldır
-  var tools='<div class="seltools"><button class="btn" data-a="selall" data-ids="'+all+'" data-v="'+(n<list.length?1:0)+'">'+(n<list.length?"✓ Hepsini seç ("+list.length+")":"Seçimi kaldır")+'</button>'+(n&&n<list.length?'<button class="btn" data-a="selall" data-ids="'+all+'" data-v="0">Seçimi kaldır</button>':"")+'</div>';
-  return tools+'<div class="pgrid">'+list.map(function(p){
-    return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-a="view" data-id="'+p.id+'" data-list="'+list.map(function(x){return x.id;}).join(",")+'" aria-label="Fotoğrafı aç"></button><button class="tick" data-a="selph" data-id="'+p.id+'" aria-label="Seç">✓</button></div>';
-  }).join("")+'</div>'+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn primary" data-a="movesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">İşe at</button><button class="btn" data-a="rotsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Çevir</button><button class="btn" data-a="datesel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}).join(",")+'">Sil</button></div>':"");
+// 2.60: fotoğrafa dokununca seçilir; büyütmek için köşedeki ⤢. Havuzda saat gruplarıyla, satırda 2 fotoğraf.
+function photoGrid(list,key,o){
+  o=o||{};if(!list.length)return "";
+  var all=list.map(function(x){return x.id;}).join(","),sel=list.filter(function(p){return VIEW.sel[p.id];}).map(function(p){return p.id;}),n=sel.length,sj=sel.join(",");
+  var tools=o.tools===false?"":'<div class="seltools"><button class="btn" data-a="selall" data-ids="'+all+'" data-v="'+(n<list.length?1:0)+'">'+(n<list.length?"✓ Hepsini seç ("+list.length+")":"Seçimi kaldır")+'</button>'+(n&&n<list.length?'<button class="btn" data-a="selall" data-ids="'+all+'" data-v="0">Seçimi kaldır</button>':"")+'</div>';
+  function cell(p){return '<div class="ph'+(VIEW.sel[p.id]?" sel":"")+'"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-a="selph" data-id="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span><button class="zm" data-a="view" data-id="'+p.id+'" data-list="'+all+'" aria-label="Büyüt">⤢</button></div>';}
+  var grid=o.group?timeGroups(list).map(function(g){
+    var gi=g.items.map(function(x){return x.id;}),gs=gi.every(function(id){return VIEW.sel[id];});
+    return '<div class="phgrp"><span>'+g.label+' · '+g.items.length+' foto</span><button class="link" data-a="selall" data-ids="'+gi.join(",")+'" data-v="'+(gs?0:1)+'">'+(gs?"Grubu bırak":"Grubu seç")+'</button></div><div class="pgrid">'+g.items.map(cell).join("")+'</div>';
+  }).join(""):'<div class="pgrid">'+list.map(cell).join("")+'</div>';
+  return tools+grid+(n?'<div class="selbar"><b>'+n+' seçili</b><button class="btn primary" data-a="movesel" data-ids="'+sj+'">İşe at</button><button class="btn" data-a="rotsel" data-ids="'+sj+'">Çevir</button><button class="btn" data-a="datesel" data-ids="'+sj+'">Tarih</button><button class="btn warn" data-a="delsel" data-ids="'+sj+'">Sil</button></div>':"");
 }
 CHG.addph=function(el){
   var files=el.files;if(!files||!files.length)return;
@@ -2471,6 +2555,18 @@ CHG.addph=function(el){
 };
 // 2.31: eklenemeyen fotoğraflar adlarıyla gösterilir, "Tekrar dene" ile yalnız onlar yeniden eklenir
 function runAddPhotos(arr,s,j,d,retry){
+  if(retry)return addNow();
+  toast("Fotoğraflar kontrol ediliyor…");
+  findDupes(arr).then(function(dup){
+    if(!dup.length)return addNow();
+    var by={};dup.forEach(function(x){var q=x.p,jj=q.j&&job(q.j),w=(jj?"“"+(jj.loc||"")+" · "+jobTitle(jj)+"” işinde":(ship(q.s).name+" havuzunda"))+" · "+fmtShort(q.d);by[w]=(by[w]||0)+1;});
+    var rest=arr.filter(function(f){return !dup.some(function(x){return x.f===f;});});
+    modal('<h3>'+dup.length+' fotoğraf zaten eklenmiş</h3><p class="hint">'+Object.keys(by).map(function(w){return by[w]+" tanesi "+esc(w);}).join("<br>")+'</p><p class="hint">Silinen fotoğraflar burada sayılmaz, onları yeniden ekleyebilirsiniz.</p>'+
+      (rest.length?'<button class="btn primary wide" data-m="skip">Tekrarları atla, kalan '+rest.length+' fotoğrafı ekle</button>':'')+'<button class="btn wide" data-m="all">Hepsini yine de ekle</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+      if(v==="skip"){arr=rest;addNow();}else if(v==="all")addNow();
+    });
+  },function(){addNow();});
+  function addNow(){
   addPhotoFiles(arr,s,j,d,function(i,n){toast((retry?"Yeniden deneniyor ":"Fotoğraf ekleniyor ")+i+" / "+n);}).then(function(r){
     if(j&&r.ok)Object.keys(r.days).forEach(function(x){setDayEntry(j,x,{on:true});});
     var other=Object.keys(r.days).filter(function(x){return x!==d;}).sort();
@@ -2485,6 +2581,7 @@ function runAddPhotos(arr,s,j,d,retry){
       if(v==="again")runAddPhotos(r.failed,s,j,d,true);
     });
   });
+  }
 }
 
 ACT.selall=function(el){var on=el.dataset.v==="1";el.dataset.ids.split(",").forEach(function(id){if(on)VIEW.sel[id]=true;else delete VIEW.sel[id];});render(true);};
@@ -2580,7 +2677,10 @@ ACT.view=function(el){
   var list=el.dataset.list.split(","),i=list.indexOf(el.dataset.id);
   closeModal();
   var o=document.createElement("div");o.id="viewer";
-  o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vrot" data-v="rot" aria-label="Çevir">⟳</button><button class="vshare" data-v="share">Paylaş veya indir</button>';
+  o.innerHTML='<button class="vx" data-v="close" aria-label="Kapat">✕</button><button class="vn l" data-v="-1" aria-label="Önceki">‹</button><img alt="Fotoğraf"><div class="vmsg"></div><button class="vn r" data-v="1" aria-label="Sonraki">›</button><button class="vrot" data-v="rot" aria-label="Çevir">⟳</button><button class="vshare" data-v="share">Paylaş veya indir</button><button class="vsel" data-v="sel" hidden></button><button class="vout" data-v="out" hidden>İşten çıkar</button>';
+  var changed=false,sb=o.querySelector(".vsel"),ob=o.querySelector(".vout");
+  // 2.60: havuzdaki fotoğraf büyükken seçilir; işteki fotoğraf büyükken işten çıkarılıp havuza döner
+  function ctl(){var id=list[i],p=get("p:"+id)||{};sb.hidden=!!p.j;ob.hidden=!p.j;if(!p.j){sb.textContent=VIEW.sel[id]?"✓ Seçildi":"Seç";sb.classList.toggle("on",!!VIEW.sel[id]);}}
   document.body.appendChild(o);
   var img=o.querySelector("img"),msg=o.querySelector(".vmsg");
   function fitRot(){
@@ -2589,7 +2689,7 @@ ACT.view=function(el){
     img.style.maxWidth=side?"100vh":"";img.style.maxHeight=side?"100vw":"";
   }
   function show(){
-    var id=list[i];img.removeAttribute("src");msg.textContent=photoCaption(id,i,list.length);fitRot();
+    var id=list[i];img.removeAttribute("src");msg.textContent=photoCaption(id,i,list.length);fitRot();ctl();
     idbGet("full",id).then(function(u){
       if(list[i]!==id)return;
       if(u){img.src=u;return;}
@@ -2598,7 +2698,10 @@ ACT.view=function(el){
   }
   o.addEventListener("click",function(e){
     var b=e.target.closest("[data-v]");if(!b)return;var v=b.getAttribute("data-v");
-    if(v==="close")o.remove();
+    if(v==="close"){o.remove();if(changed)render(true);}
+    else if(v==="sel"){var sid=list[i];if(VIEW.sel[sid])delete VIEW.sel[sid];else VIEW.sel[sid]=true;changed=true;ctl();}
+    else if(v==="out"){var oid=list[i],op=get("p:"+oid);if(op&&op.j){patch("p:"+oid,{j:""});saveNow();changed=true;toast("İşten çıkarıldı, "+fmtShort(op.d)+" havuzuna döndü");}
+      list.splice(i,1);if(!list.length){o.remove();render(true);return;}if(i>=list.length)i=0;show();}
     else if(v==="share")sharePhoto(list[i]);
     else if(v==="rot"){rotatePhotos([list[i]]);fitRot();paintThumbs();}
     else if(v==="get")downloadPhotos([list[i]]).then(function(){show();paintThumbs();}).catch(function(x){toast(x.message);});
@@ -2646,7 +2749,7 @@ ACT.frompool=function(el){
   if(!pool.length){activeShips().forEach(function(x){if(x!==j.s&&!pool.length&&poolOf(x,d).length){pool=poolOf(x,d);from=x;}});}
   if(!pool.length){toast("Bu günün havuzunda fotoğraf yok");return;}
   // 2.28: kaydet düğmesi hep altta görünür; her fotoğrafta büyütme düğmesi
-  modal('<div class="mvhead"><h3>Havuzdan seçin</h3><p class="pkjob">→ <b>'+esc(j.loc)+'</b> · '+esc(jobTitle(j))+'</p></div><p class="hint">Büyütmek için ⤢</p>'+(from?'<p class="warnline">'+esc(ship(j.s).name)+' havuzu boş. Bu fotoğraflar '+esc(ship(from).name)+' havuzunda; seçtiklerin bu işe ve gemiye geçer.</p>':'')+'<button class="btn wide" data-pickall="1">Hepsini seç</button><div class="pgrid">'+pool.map(function(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>'+
+  modal('<div class="mvhead"><h3>Havuzdan seçin</h3><p class="pkjob">→ <b>'+esc(j.loc)+'</b> · '+esc(jobTitle(j))+'</p></div><p class="hint">Büyütmek için ⤢</p>'+(from?'<p class="warnline">'+esc(ship(j.s).name)+' havuzu boş. Bu fotoğraflar '+esc(ship(from).name)+' havuzunda; seçtiklerin bu işe ve gemiye geçer.</p>':'')+'<button class="btn wide" data-pickall="1">Hepsini seç</button>'+timeGroups(pool).map(function(g){return '<div class="phgrp"><span>'+g.label+' · '+g.items.length+' foto</span><button class="link" type="button" data-pickgrp="'+g.items.map(function(x){return x.id;}).join(",")+'">Grubu seç</button></div><div class="pgrid">'+g.items.map(function(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>';}).join("")+
     '<div class="mfoot"><button class="btn primary" data-m="ok" id="pk-ok">İşe kaydet</button><button class="btn" id="pk-rot" type="button">↻ Çevir</button><button class="btn" data-m="">Vazgeç</button></div>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
     ids.forEach(function(id){patch("p:"+id,{j:j.id,s:j.s});});if(ids.length){touchJobDay(j.id,d);toast(ids.length+" fotoğraf işe eklendi");}saveNow();render(true);
@@ -2660,6 +2763,8 @@ ACT.frompool=function(el){
     if(e.target.closest("#pk-rot")){var ids=pool.filter(function(p){return sel[p.id];}).map(function(p){return p.id;});
       if(!ids.length){toast("Önce çevrilecek fotoğrafları seçin");return;}
       rotatePhotos(ids);ids.forEach(function(id){var t=M.querySelector('[data-th="'+id+'"]');if(t)t.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";});return;}
+    var pg=e.target.closest("[data-pickgrp]");
+    if(pg){var gi=pg.getAttribute("data-pickgrp").split(","),gon=!gi.every(function(id){return sel[id];});gi.forEach(function(id){sel[id]=gon;mark(id);});pg.textContent=gon?"Grubu bırak":"Grubu seç";count();return;}
     var all=e.target.closest("[data-pickall]");
     if(all){var on=!pool.every(function(p){return sel[p.id];});pool.forEach(function(p){sel[p.id]=on;mark(p.id);});count();return;}
     var b=e.target.closest("[data-pick]");if(!b)return;var id=b.getAttribute("data-pick");sel[id]=!sel[id];mark(id);count();});
@@ -2802,7 +2907,13 @@ function reportPage(d){
   });
   body+='<label class="check"><input type="checkbox" data-c="repstages"'+(UI.repStages?" checked":"")+'> Sona aşama ve tarih tablosunu ekle (Stage Progress Record)</label>'+'<label class="check"><input type="checkbox" data-c="rephl"'+(UI.repHL?" checked":"")+'> Başa günün öne çıkanlarını ekle (Highlights of the Day)</label><div id="repwarn"></div>'+
     '<button class="btn primary wide" data-a="word" data-d="'+d+'" data-mode="download">Word raporunu indir</button><button class="btn wide" data-a="word" data-d="'+d+'" data-mode="share">Paylaş</button>'+
-    '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>';
+    '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>'+
+    '<label class="check"><input type="checkbox" data-c="repsmall"'+(UI.repSmall?" checked":"")+'> Küçük boyutlu rapor: fotoğraflar sıkıştırılır, mail ekine sığar</label>'+
+    '<h3 class="sh">Mail ile gönder</h3><div class="card pad"><label>Alıcılar, virgülle ayırın<input type="email" multiple data-c="mailto" value="'+esc(UI.mailTo||"")+'" autocomplete="email"></label>'+
+    '<label>İmza<input data-c="mailsign" value="'+esc(UI.mailSign||"")+'" placeholder="Ör. Kadir, 3rd Engineer"></label>'+
+    '<label class="check"><input type="checkbox" data-c="mailzip"'+(UI.mailZip!==false?" checked":"")+'> Fotoğrafların zip dosyasını da gönder</label>'+
+    '<button class="btn primary wide" data-a="mailrep" data-d="'+d+'">Drive\'a yükle ve maili hazırla</button>'+
+    '<p class="hint">Rapor ve zip Drive\'da "GemiTakip v2 / Raporlar" klasörüne yüklenir. Maile dosya yerine indirme bağlantısı konur, böylece 25 MB ek sınırına takılmaz. Bağlantıyı alan herkes dosyayı açabilir.</p></div>';
   setTimeout(function(){
     missingLocal().then(function(m){
       var ids=reportPhotoIds(sids,d).filter(function(i){return m.indexOf(i)>=0;}),el=$("#repwarn");
@@ -2814,17 +2925,59 @@ function reportPage(d){
 ACT.repship=function(el){uiSet({repShip:el.dataset.v});render(true);};
 CHG.repstages=function(el){uiSet({repStages:el.checked});};
 CHG.rephl=function(el){uiSet({repHL:el.checked});};
+CHG.repsmall=function(el){uiSet({repSmall:el.checked});};
+CHG.mailto=function(el){uiSet({mailTo:el.value.trim()});};
+CHG.mailsign=function(el){uiSet({mailSign:el.value});};
+CHG.mailzip=function(el){uiSet({mailZip:el.checked});};
+/* 2.60: rapor ve fotoğraf zip'i Drive'a yüklenir, bağlantıyla paylaşılır, mail uygulaması hazır metinle açılır */
+ACT.mailrep=function(el){
+  var d=el.dataset.d,sids=reportSids(),zip=UI.mailZip!==false,label=el.textContent;
+  function st(t){el.textContent=t;}
+  el.disabled=true;st("Drive'a bağlanılıyor…");
+  withDrive().then(function(){st("Rapor hazırlanıyor…");return buildReport(sids,d,{stages:UI.repStages,hl:UI.repHL,small:UI.repSmall});}).then(function(r){
+    if(r.missing)throw new Error(r.missing+" fotoğraf bu cihazda yok. Önce Word raporunu indir düğmesine basıp eksikleri indirin.");
+    var up=[{name:r.name,blob:r.blob}];
+    return (zip?(st("Fotoğraflar paketleniyor…"),zipBlobFor(sids[0],d,dayPhotoList(sids[0],d)).then(function(z){if(z)up.push(z);})):Promise.resolve()).then(function(){
+      return reportFolder().then(function(fid){
+        var out=[];
+        return up.reduce(function(pr,f,i){return pr.then(function(){
+          st("Yükleniyor "+(i+1)+" / "+up.length+" · "+fmtNet(f.blob.size));
+          return bigUpload({name:f.name,parents:[fid]},f.blob).then(function(id){return shareAnyone(id).then(function(){out.push({name:f.name,size:f.blob.size,url:"https://drive.google.com/file/d/"+id+"/view?usp=sharing"});});});
+        });},Promise.resolve()).then(function(){return out;});
+      });
+    });
+  }).then(function(links){el.disabled=false;st(label);mailCompose(d,sids,links);},function(e){el.disabled=false;st("Tekrar dene");toast(e.message||"Gönderilemedi");});
+};
+function mailCompose(d,sids,links){
+  var dt=new Date(d+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
+  var names=sids.map(function(s){return ship(s).name;}).join(" and ");
+  var subj=names+" - Daily Report - "+dt;
+  var body="Dear All,\n\nPlease find the daily progress report of "+names+" for "+dt+" at the link"+(links.length>1?"s":"")+" below.\n\n"+
+    links.map(function(l){return l.name+" - "+fmtNet(l.size)+"\n"+l.url;}).join("\n\n")+"\n\nBest regards,\n"+(UI.mailSign||"");
+  var href="mailto:"+encodeURIComponent(UI.mailTo||"").replace(/%2C/gi,",").replace(/%40/g,"@")+"?subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
+  MAILTXT=subj+"\n\n"+body;
+  modal('<h3>Drive\'a yüklendi</h3><p class="hint">'+links.map(function(l){return esc(l.name)+" · "+fmtNet(l.size);}).join("<br>")+'</p>'+
+    '<a class="btn primary wide" href="'+esc(href)+'">Mail uygulamasını aç</a><button class="btn wide" data-m="share">Başka uygulamayla paylaş</button><button class="btn wide" data-m="copy">Metni kopyala</button><button class="btn wide" data-m="">Kapat</button>',function(v){
+    if(v==="share"&&navigator.share)navigator.share({title:subj,text:body}).catch(function(){});
+    else if(v==="copy"&&navigator.clipboard)navigator.clipboard.writeText(MAILTXT).then(function(){toast("Kopyalandı");});
+  });
+}
+var MAILTXT="";
 ACT["dl-report"]=function(el){toast("İndiriliyor…");downloadPhotos(el.dataset.ids.split(",")).then(function(){render(true);}).catch(function(e){toast(e.message);});};
 /* 2.20: günün fotoğrafları tek zip dosyası. Ad: rapor sırası, yer, iş, sıra. Ör. "03 PS Reduction Gear - Maintenance - 2.jpg" */
 function zipName(t){return String(t||"").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90);}
-ACT.phzip=function(el){
-  var d=el.dataset.d,sid=reportSids()[0],rep=reportJobs(sid,d),seen={},list=[];
+function dayPhotoList(sid,d){
+  var rep=reportJobs(sid,d),seen={},list=[];
   rep.forEach(function(j){seen[j.id]=1;});
   var jobs=rep.concat(dayJobs(sid,d).filter(function(j){return !seen[j.id];}));
   jobs.forEach(function(j,i){
     var ph=photosOf(j.id).filter(function(p){return p.d===d;});
     ph.forEach(function(p,k){list.push({id:p.id,name:zipName((i<9?"0":"")+(i+1)+" "+(j.loc||"")+" - "+jobTitle(j))+(ph.length>1?" - "+(k+1):"")+".jpg"});});
   });
+  return list;
+}
+ACT.phzip=function(el){
+  var d=el.dataset.d,sid=reportSids()[0],list=dayPhotoList(sid,d);
   // 2.21: havuzdaki fotoğraflar ancak sorulup onaylanırsa girer
   var pool=poolOf(sid,d);
   if(!pool.length)return makePhotoZip(sid,d,list);
@@ -2835,20 +2988,26 @@ ACT.phzip=function(el){
     makePhotoZip(sid,d,list);
   });
 };
+function zipBlobFor(sid,d,list){
+  var files=[],miss=0;
+  return list.reduce(function(pr,x){return pr.then(function(){return fullForOutput(x.id).then(function(u){if(!u){miss++;return;}files.push({name:x.name,data:b64ToBytes(u.split(",")[1])});});});},Promise.resolve()).then(function(){
+    if(!files.length)return null;
+    return {name:zipName(ship(sid).name+" - Photos - "+d)+".zip",blob:makeZip(files),miss:miss,count:files.length};
+  });
+}
 function makePhotoZip(sid,d,list){
   if(!list.length){toast("Bu gün için işlerde fotoğraf yok");return;}
   toast(list.length+" fotoğraf hazırlanıyor…");
-  var files=[],miss=0;
-  list.reduce(function(pr,x){return pr.then(function(){return fullForOutput(x.id).then(function(u){if(!u){miss++;return;}files.push({name:x.name,data:b64ToBytes(u.split(",")[1])});});});},Promise.resolve()).then(function(){
-    if(!files.length){toast("Fotoğraflar bu cihazda yok; önce indirin");return;}
-    downloadBlob(zipName(ship(sid).name+" - Photos - "+d)+".zip",makeZip(files));
-    toast(files.length+" fotoğraf indirildi"+(miss?" · "+miss+" tanesi cihazda yok":""));
+  zipBlobFor(sid,d,list).then(function(z){
+    if(!z){toast("Fotoğraflar bu cihazda yok; önce indirin");return;}
+    downloadBlob(z.name,z.blob);
+    toast(z.count+" fotoğraf indirildi"+(z.miss?" · "+z.miss+" tanesi cihazda yok":""));
   }).catch(function(e){toast("Zip oluşturulamadı: "+e.message);});
 }
 ACT.word=function(el){
   if(document.activeElement)document.activeElement.blur();
   var share=el.dataset.mode==="share";
-  buildReport(reportSids(),el.dataset.d,{stages:UI.repStages,hl:UI.repHL}).then(function(r){
+  buildReport(reportSids(),el.dataset.d,{stages:UI.repStages,hl:UI.repHL,small:UI.repSmall}).then(function(r){
     if(r.missing){
       // 2.57: eksik fotoğraflar kullanıcı onaylarsa Drive'dan indirilip rapor yeniden hazırlanır
       var ids=reportPhotoIds(reportSids(),el.dataset.d);
@@ -3094,6 +3253,7 @@ function fixNew(){
 loadDB().then(function(){
   setTimeout(function(){try{tlogStart();}catch(e){}},800);
   setTimeout(function(){try{fixPortraitPool();}catch(e){}},1500);
+  setTimeout(function(){try{upgradeThumbs();}catch(e){}},6000);
   try{fix1210();}catch(e){}
   try{fixNew();}catch(e){}
   try{fix1212();}catch(e){}
@@ -3158,7 +3318,7 @@ ACT.thcheck=function(el){
         return;
       }
       var id=fix[i++];out.textContent="Onarılıyor "+i+" / "+fix.length;
-      idbGet("full",id).then(function(f){return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,240,0.7);if(img.close)img.close();return idbPut("thumb",id,t);});}).then(function(){ok++;},function(){}).then(next);
+      idbGet("full",id).then(function(f){return loadImage(dataUrlToBlob(f)).then(function(img){var t=scaleTo(img,THUMB_PX,0.72);if(img.close)img.close();return idbPut("thumb",id,t);});}).then(function(){ok++;},function(){}).then(next);
     })();
   }).catch(function(e){out.textContent="Taranamadı: "+(e&&e.message||e);el.disabled=false;});
 };
@@ -3726,7 +3886,7 @@ function jobCard(j,d,onPage,srch){
     // 2.29: işin adına basınca aşamalar açılır, tekrar basınca kapanır
     '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+waitLine(j,d)+
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
-    (open?conds+'<div class="gens">'+rows+'</div><div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
+    (open?conds+'<div class="gens">'+rows+'</div>'+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
