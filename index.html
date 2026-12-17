@@ -343,7 +343,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.62";
+var APP_VER="2.63";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -465,9 +465,13 @@ function lastAt(list,d){var r=null;if(list)for(var i=0;i<list.length&&list[i].d<
 // Aşamanın d günündeki durumu: {s, on:kayıt günü}
 // 2.50: "Başladı" yalnız o gün geçerli; ertesi günden itibaren "Devam ediyor" sayılır
 function stageAt(jid,stid,d){var r=lastAt((index().t[jid]||{})[stid],d);return r?{s:r.s==="started"&&r.d<d?"devam":r.s,on:r.d}:{s:"none",on:""};}
+/* 2.63: güne eklenen iş o gün "Started" sayılır; aşama işaretlenmemiş olsa da iş başlamış kabul edilir */
+function startDay(jid){var y=index().y[jid]||{},f="";Object.keys(y).forEach(function(x){if(y[x].st&&(!f||x<f))f=x;});return f;}
+function markStarted(jid,d){var j=job(jid);if(!j||isGeneralView(j)||d>todayISO())return;var f=firstActivity(jid);if(!f||f>d)setDayEntry(jid,d,{st:true});}
 function firstActivity(jid){
-  var t=index().t[jid],f="";if(!t)return "";
+  var t=index().t[jid],f="",sd=startDay(jid);if(!t)return sd;
   Object.keys(t).forEach(function(s){for(var i=0;i<t[s].length;i++){var r=t[s][i];if(r.s==="devam"||r.s==="tamam"||r.s==="started"){if(!f||r.d<f)f=r.d;break;}}});
+  if(sd&&(!f||sd<f))f=sd;
   return f;
 }
 function combine(list){
@@ -486,6 +490,7 @@ function combine(list){
 function statusAt(j,d){
   var h=lastAt(index().h[j.id],d);
   var s=combine(jobStages(j).map(function(st){return stageAt(j.id,st.id,d).s;}));
+  if(s==="none"&&!isGeneralView(j)){var sd=startDay(j.id);if(sd&&sd<=d)s="devam";}
   if(h&&h.h&&s!=="tamam")return "bekleme";
   if(s==="none")return (j.plan&&j.plan<=d)||dayEntry(j.id,d).on?"planlandi":"soon";
   return s;
@@ -520,7 +525,7 @@ function kindAt(j,d){
 function dayJobs(sid,d){
   var ix=index(),today=todayISO(),out=[];
   (ix.bySid[sid]||[]).forEach(function(j){
-    var y=ix.y[j.id]&&ix.y[j.id][d],first=ix.t[j.id]?firstActivity(j.id):"";
+    var y=ix.y[j.id]&&ix.y[j.id][d],first=firstActivity(j.id);
     var hasPh=(ix.ph[j.id]||[]).some(function(p){return p.d===d;});
     var show=!!(y&&y.on)||hasPh;
     if(!show&&first&&first<=d){
@@ -2890,7 +2895,7 @@ ACT.savejob=function(el){
   if(src&&src.q)data.q=src.q;
   if(!old){data.o=100000;data.nw=todayISO();}
   saveJob(jid,data);
-  if(!old&&d!=="-")setDayEntry(jid,d,{on:true});
+  if(!old&&d!=="-"){setDayEntry(jid,d,{on:true});markStarted(jid,d);}
   if(src)toast("Kopya kaydedildi");
   saveNow();go(old?"#/job/"+jid+"/"+d:(d==="-"?"#/list/"+sid:"#/job/"+jid+"/"+d));
 };
@@ -2934,7 +2939,7 @@ function pickPage(sid,d){
 ACT.listship=function(el){go("#/list/"+el.dataset.v);};
 ACT.lf=function(el){VIEW.lf=el.dataset.v;render(true);};
 ACT.group=function(el){var k=el.dataset.k,cur=k.indexOf("|★")>0?VIEW.open[k]!==false:!!VIEW.open[k];VIEW.open[k]=!cur;$("#lrows").innerHTML=listRows(VIEW.listSid,VIEW.pickDay||undefined);};
-ACT.pickjob=function(el){setDayEntry(el.dataset.j,el.dataset.d,{on:true,skip:false});saveNow();$("#lrows").innerHTML=listRows(VIEW.listSid,el.dataset.d);toast("Güne eklendi");};
+ACT.pickjob=function(el){setDayEntry(el.dataset.j,el.dataset.d,{on:true,skip:false});markStarted(el.dataset.j,el.dataset.d);saveNow();$("#lrows").innerHTML=listRows(VIEW.listSid,el.dataset.d);toast("Güne eklendi");};
 
 document.addEventListener("input",function(e){
   var k=e.target.getAttribute&&e.target.getAttribute("data-i");if(!k)return;
@@ -3568,7 +3573,7 @@ function dayList(s,d){
       return '<div class="lrow other" data-other="'+j.id+'"><a href="#/job/'+j.id+'/'+d+'"><b>'+esc(j.loc)+'</b><span>'+esc(jobTitle(j))+'</span></a>'+quickPhoto(j,d)+'<button class="addday" data-a="dayadd" data-j="'+j.id+'" data-d="'+d+'" aria-label="Güne ekle">+</button></div>';
     }).join("")+(other.length>10?'<p class="hint">'+(other.length-10)+' iş daha var; aramayı daraltın.</p>':""):"");
 }
-ACT.dayadd=function(el){setDayEntry(el.dataset.j,el.dataset.d,{on:true,skip:false});saveNow();toast("Güne eklendi");render(true);};
+ACT.dayadd=function(el){setDayEntry(el.dataset.j,el.dataset.d,{on:true,skip:false});markStarted(el.dataset.j,el.dataset.d);saveNow();toast("Güne eklendi");render(true);};
 function refreshDay(){
   var d=route()[1];
   Array.prototype.forEach.call(document.querySelectorAll("[data-daylist]"),function(x){x.innerHTML=dayList(x.getAttribute("data-daylist"),d);});
@@ -3874,7 +3879,7 @@ function sendBack(jid){
   (ix.h[jid]||[]).slice().forEach(function(r){del("h:"+jid+":"+r.d);});
   (ix.w[jid]||[]).slice().forEach(function(r){del("w:"+jid+":"+r.d);});
   (ix.n[jid]||[]).slice().forEach(function(r){del("n:"+jid+":"+r.d);});
-  Object.keys(index().y[jid]||{}).forEach(function(day){setDayEntry(jid,day,{on:false,skip:false,rep:"",plan:"",tom:""});});
+  Object.keys(index().y[jid]||{}).forEach(function(day){setDayEntry(jid,day,{on:false,skip:false,rep:"",plan:"",tom:"",st:false});});
   photosOf(jid).forEach(function(p){patch("p:"+p.id,{j:""});});
   condList(job(jid)).forEach(function(c){if(choice(jid,c.id))put("k:"+jid+":"+c.id,{v:"",d:todayISO()});});
   if(job(jid).plan)saveJob(jid,{plan:""});
@@ -3889,7 +3894,7 @@ function askSendBack(jid,d,after){
     // 2.29: bu günde hiçbir kaydı yoksa yalnız bu günden çıkarılır, öbür günler etkilenmez
     (dayEntry(jid,d).on&&dayIsEmpty(jid,d)&&first&&first!==d?'<button class="btn wide" data-m="day">Yalnız bu günden çıkar, diğer günler kalsın</button>':"")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(v==="back"){sendBack(jid);toast("Listeye geri gönderildi");}
-    else if(v==="day"){setDayEntry(jid,d,{on:false});saveNow();toast("Bu günden çıkarıldı");}
+    else if(v==="day"){setDayEntry(jid,d,{on:false,st:false});saveNow();toast("Bu günden çıkarıldı");}
     else if(v==="skip"){setDayEntry(jid,d,{skip:true});saveNow();}
     else return;
     after();
