@@ -330,13 +330,20 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 
 /* 2.61: açılan kartta Düzenle düğmesi */
 .foldrow{flex-wrap:wrap}.foldrow .more-link{flex:1 1 100%}.foldrow .fold-edit,.foldrow .fold-up{flex:1 1 0}
+
+/* 2.62: büyük fotoğrafta alttaki düğme yazının ve "Drive'dan indir" düğmesinin üstüne binmez */
+#viewer:not(.vpick) .vmsg{bottom:calc(84px + env(safe-area-inset-bottom))}
+.spaninfo{background:#f1f5f9;border-radius:12px;padding:10px 12px;margin:10px 0}
+.spaninfo details{margin-top:6px}.spaninfo summary{font-weight:600;color:#0e7490}
+.spaninfo .kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.spaninfo .stl{font-size:14px;display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid #e2e8f0}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.61";
+var APP_VER="2.62";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -423,7 +430,7 @@ function index(){
   Object.keys(DB.r).forEach(function(k){
     var r=DB.r[k];if(r.x)return;var p=k.split(":"),d=r.d;
     if(p[0]==="j"){var j=Object.assign({id:p[1]},d);IX.jobs[p[1]]=j;(IX.bySid[j.s]=IX.bySid[j.s]||[]).push(j);}
-    else if(p[0]==="t"){var a=IX.t[p[1]]=IX.t[p[1]]||{};(a[p[2]]=a[p[2]]||[]).push({d:p[3],s:d.s});}
+    else if(p[0]==="t"){var a=IX.t[p[1]]=IX.t[p[1]]||{};(a[p[2]]=a[p[2]]||[]).push({d:p[3],s:d.s,u:r.u||0});}
     else if(p[0]==="h"){(IX.h[p[1]]=IX.h[p[1]]||[]).push({d:p[2],h:d.h,why:d.why||""});}
     else if(p[0]==="w"){(IX.w[p[1]]=IX.w[p[1]]||[]).push({d:p[2],v:d.v});}
     else if(p[0]==="y"){var ym=IX.y[p[1]]=IX.y[p[1]]||{};(ym[p[2]]=ym[p[2]]||{})[p[3]]=d.v;}
@@ -1231,7 +1238,14 @@ function reportEntries(j,d){
   var out=[];
   groups.forEach(function(g){
     var idle=function(p){return p.s==="none"||p.s==="plan";};
-    if(g.isG&&g.parts.length>1&&g.parts.some(idle)&&!g.parts.every(idle)){
+    // 2.62: alt aşamalar tek tek işaretlendiyse grup adı yazılmaz, işaretlenenler yazılır.
+    // Grubun bütün aşamaları tek dokunuşla aynı duruma getirildiyse kayıtlar aynı anda yazılmıştır, grup adı kalır.
+    var together=true;
+    if(g.isG&&g.parts.length>1&&!g.parts.some(idle)){
+      var us=g.ids.map(function(id){var r=lastAt((index().t[j.id]||{})[id],d);return r?r.u||0:0;}),ds=g.parts.map(function(p){return p.on;});
+      together=Math.max.apply(null,us)-Math.min.apply(null,us)<5000&&ds.every(function(x){return x===ds[0];})&&g.parts.every(function(p){return p.s===g.parts[0].s;});
+    }
+    if(g.isG&&g.parts.length>1&&(g.parts.some(idle)&&!g.parts.every(idle)||!together)){
       g.parts.forEach(function(p,i){
         out.push({name:stageReportName(j,g.sts[i]),parts:[p],ids:[g.ids[i]],first:g.firsts[i],isG:false,split:true});
       });
@@ -2829,6 +2843,22 @@ function datalist(id,field){
   var seen={};Object.keys(index().jobs).forEach(function(k){var v=(index().jobs[k][field]||"").trim();if(v)seen[v]=1;});
   return '<datalist id="'+id+'">'+Object.keys(seen).sort(function(a,b){return a.localeCompare(b,"tr");}).map(function(v){return '<option value="'+esc(v)+'">';}).join("")+'</datalist>';
 }
+/* 2.62: düzenle ekranında işin başlangıç ve bitiş günleri, aşama aşama tarihler */
+function jobSpanHtml(j){
+  var t=index().t[j.id]||{},first=firstActivity(j.id),last="",today=todayISO();
+  Object.keys(t).forEach(function(k){t[k].forEach(function(r){if(r.d<=today&&r.d>last&&r.s!=="plan")last=r.d;});});
+  if(!first)return '<div class="spaninfo"><div class="kv"><span>Durum</span><b>Henüz başlamadı</b></div></div>';
+  var done=doneOn(j,today),st=statusAt(j,today),end=done||today;
+  var h='<div class="spaninfo"><div class="kv"><span>Başladı</span><b>'+fmtShort(first)+'</b></div>'+
+    '<div class="kv"><span>'+(done?"Tamamlandı":st==="bekleme"?"Beklemede":"Devam ediyor")+'</span><b>'+(done?fmtShort(done):"son işaret "+fmtShort(last||first))+'</b></div>'+
+    '<div class="kv"><span>Süre</span><b>'+dayNumber(end,first)+' gün</b></div>';
+  var rows=jobStages(j).filter(function(x){return !x.locked;}).map(function(x){
+    var sd=stageDates(j,x.id,today);if(!sd.start)return "";
+    return '<div class="stl"><span>'+esc(x.n||x.g||"")+'</span><b>'+fmtShort(sd.start)+(sd.done?(sd.done!==sd.start?" – "+fmtShort(sd.done):"")+" ✓":" – devam")+'</b></div>';
+  }).join("");
+  if(rows)h+='<details><summary>Aşama tarihleri</summary>'+rows+'</details>';
+  return h+'</div>';
+}
 function formPage(mode,a,d){
   var src=mode==="copy"?job(a):null;
   var j=mode==="edit"?job(a):src?Object.assign({},src,{loc:"",note:""}):{s:a,loc:"",title:"",bolum:"",proje:"",resp:"",note:"",stages:[]};
@@ -2836,7 +2866,7 @@ function formPage(mode,a,d){
   if(!j)return shell('<p class="empty">İş bulunamadı.</p>',"cal",backHead("#/cal","İş"));
   function f(id,label,v,list){return '<label>'+label+'<input id="f-'+id+'" value="'+esc(v||"")+'" autocomplete="off"'+(list?' list="dl-'+id+'"':"")+(id==="title"?' data-c="title" data-s="'+j.s+'"':"")+'></label>'+(list?datalist("dl-"+id,list):"");}
   var back=mode!=="new"?"#/job/"+a+"/"+d:(d==="-"?"#/list/"+j.s:"#/day/"+d);
-  var body='<div class="card pad">'+shipChip(j.s)+(src?'<p class="hint">“'+esc(src.loc)+'” işinin kopyası. Yeni yeri yazın; aşamalar, rapor aşamaları ve limitler aynen gelir.</p>':"")+f("loc","İşin yeri veya ekipman (İngilizce)",j.loc,"loc")+f("title","İş başlığı (İngilizce)",j.title,"title")+f("bolum","Bölüm",j.bolum,"bolum")+f("proje","Proje",j.proje,"proje")+f("resp","Sorumlu",j.resp,"resp")+
+  var body='<div class="card pad">'+shipChip(j.s)+(mode==="edit"?jobSpanHtml(j):"")+(src?'<p class="hint">“'+esc(src.loc)+'” işinin kopyası. Yeni yeri yazın; aşamalar, rapor aşamaları ve limitler aynen gelir.</p>':"")+f("loc","İşin yeri veya ekipman (İngilizce)",j.loc,"loc")+f("title","İş başlığı (İngilizce)",j.title,"title")+f("bolum","Bölüm",j.bolum,"bolum")+f("proje","Proje",j.proje,"proje")+f("resp","Sorumlu",j.resp,"resp")+
     stageEditor(j.stages)+
     '<label>Limitler, sarı etiketler. Her satıra bir limit. Aşama adı ve iki nokta ile başlarsa o aşamaya bağlanır<textarea id="f-limit" rows="4" lang="en">'+esc(limitLines(j).join("\n"))+'</textarea></label>'+
     '<label>İş notu, gri kutu. Rapora girmez<textarea id="f-note" rows="3" lang="tr" data-mic>'+esc(j.note||"")+'</textarea></label>'+
