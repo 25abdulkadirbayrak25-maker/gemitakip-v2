@@ -343,7 +343,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.65";
+var APP_VER="2.66";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2698,6 +2698,19 @@ function askDeletePhotos(ids,after){
     saveNow();if(after)after();render(true);
   });
 }
+/* 2.66: kuyu kodu araması: "det c s", "detc p", "c s" → Det-C ve sancak/iskele. Fotoğraftaki yazıyla aynı kısaltma. */
+function wellQuery(t){
+  var m=/^\s*(?:det\s*-?\s*)?([a-z])\s*([sp]|stb|sb|ps|sancak|iskele)?\s*$/i.exec(String(t||"").replace(/[.]/g," "));
+  if(!m||!/det/i.test(t)&&!m[2])return null;
+  var sd=m[2]?(/^(s|stb|sb|sancak)$/i.test(m[2])?"stb":"ps"):"";
+  return {l:m[1].toLowerCase(),side:sd};
+}
+function wellMatch(w,q){
+  if(!new RegExp("det\\s*-?\\s*"+w.l+"\\b").test(q))return false;
+  if(w.side==="stb")return /\bstb\b/.test(q);
+  if(w.side==="ps")return /\bps\b/.test(q);
+  return true;
+}
 ACT.movesel=function(el){
   var ids=el.dataset.ids.split(","),first=get("p:"+ids[0]);if(!first)return;
   var jobs=dayJobs(first.s,first.d),on={};jobs.forEach(function(j){on[j.id]=1;});
@@ -2706,8 +2719,8 @@ ACT.movesel=function(el){
   // 2.54: arama, son kullanılan işler en üstte
   var recent=(UI.recentJobs||[]).map(function(id){return job(id);}).filter(function(j){return j&&j.s===first.s;}).slice(0,5);
   function b(j){return '<button class="btn wide left mvjob" data-m="'+j.id+'" data-q="'+esc(fold(j.loc+" "+j.title+" "+(j.bolum||"")))+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}
-  modal('<div class="mvhead"><h3>'+ids.length+' fotoğraf hangi işe?</h3><input id="mv-q" type="search" placeholder="İş ara: örn. shaft, tank, PME" autocomplete="off"></div>'+
-    '<div id="mv-list">'+(recent.length?'<p class="lbl mvsec">Son kullanılanlar</p><div class="pick">'+recent.map(b).join("")+'</div>':"")+
+  modal('<div class="mvhead"><h3>'+ids.length+' fotoğraf hangi işe?</h3><input id="mv-q" type="search" placeholder="İş ara: örn. det c s, shaft, PME" autocomplete="off"></div>'+
+    '<div id="mv-list"><p class="lbl mvsec">Öneriler</p><div class="pick mvsec" id="mv-sug"><p class="hint">Hesaplanıyor…</p></div>'+(recent.length?'<p class="lbl mvsec">Son kullanılanlar</p><div class="pick">'+recent.map(b).join("")+'</div>':"")+
     '<p class="lbl mvsec">Bugünün işleri</p><div class="pick">'+jobs.map(b).join("")+'</div>'+
     (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<p class="lbl mvsec mvrest">Listedeki diğer işler ('+rest.length+')</p><div class="pick mvrest">'+rest.map(b).join("")+'</div></div>'+
     '<button class="btn wide" data-m="_pool">Günün havuzuna</button>'+
@@ -2722,12 +2735,16 @@ ACT.movesel=function(el){
   });
   // rest listesi aramadan önce kapalı görünür, arayınca hepsinde aranır
   var M=$("#modal"),q=$("#mv-q");
+  // 2.66: öneriler listenin başında
+  suggestForIds(ids).then(function(sg){var box=$("#mv-sug");if(!box)return;
+    box.innerHTML=sg.length?sg.map(function(x){return b(x.j).replace('class="btn wide left mvjob"','class="btn wide left mvjob mvsug"');}).join(""):'<p class="hint">Öneri yok.</p>';
+  }).catch(function(){var box=$("#mv-sug");if(box)box.innerHTML='<p class="hint">Öneri hesaplanamadı.</p>';});
   M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=!!jobs.length;});
   if(jobs.length){var t=document.createElement("button");t.className="btn wide";t.type="button";t.textContent="Listedeki diğer işleri göster ("+rest.length+")";t.onclick=function(){M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=false;});t.remove();};M.querySelector("#mv-list").appendChild(t);}
   q.addEventListener("input",function(){
-    var w=fold(q.value).split(/\s+/).filter(Boolean),seen={};
+    var w=fold(q.value).split(/\s+/).filter(Boolean),seen={},wc=wellQuery(q.value);
     M.querySelectorAll(".mvjob").forEach(function(bt){
-      var ok=w.every(function(x){return bt.getAttribute("data-q").indexOf(x)>=0;});
+      var ok=wc?wellMatch(wc,bt.getAttribute("data-q")):w.every(function(x){return bt.getAttribute("data-q").indexOf(x)>=0;});
       // aynı iş iki bölümde varsa aramada bir kez görünür
       if(ok&&w.length){if(seen[bt.dataset.m])ok=false;seen[bt.dataset.m]=1;}
       bt.hidden=!ok;
@@ -3751,9 +3768,8 @@ var SERI_SN=150,SERI_BENZER=0.42;
 function jobKey(j){return norm(j.loc)+"|"+norm(j.title);}
 // Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
 // Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
-function poolSuggestions(sid,d,onProgress){
-  var pool=poolOf(sid,d).slice().sort(function(a,b){return (a.ts||0)-(b.ts||0);});
-  if(!pool.length)return Promise.resolve([]);
+/* 2.66: öneri hesabı iki parçaya ayrıldı; havuz sayfası da "İşe at" penceresi de aynı hesabı kullanır */
+function sugCtx(sid,d){
   var ix=index(),cand={},today={},byKey={};
   (ix.bySid[sid]||[]).forEach(function(j){cand[j.id]=j;byKey[jobKey(j)]=j.id;});
   dayJobs(sid,d).forEach(function(j){today[j.id]=1;});
@@ -3774,8 +3790,33 @@ function poolSuggestions(sid,d,onProgress){
     if(k.indexOf("t:")!==0||DB.r[k].x)return;
     var a=k.split(":");if(a[3]===d&&cand[a[1]]){marks.push({j:a[1],ts:DB.r[k].u});marked[a[1]]=1;}
   });
+  return {d:d,cand:cand,today:today,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
+}
+function sugScore(c,gids,gts){
+  var sc=[],d=c.d;
+  Object.keys(c.cand).forEach(function(jid){
+    // 2.50: tek benzer resim yerine en benzer üç resmin ortalaması da sayılır; yakın günlerin resmi daha değerli
+    var vis=0,best=[];
+    gids.forEach(function(pid){var fa=FP[pid];if(!fa)return;c.refs[jid].forEach(function(r){if(r.id===pid)return;var fb=FP[r.id];if(!fb)return;
+      var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(fpSim(fa,fb)*w);});});
+    if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
+    var near=0;
+    c.sameDay.forEach(function(x){if(x.j===jid&&gts){var m=Math.abs(x.ts-gts)/60000;if(m<=10)near=Math.max(near,0.15*(1-m/10));}});
+    c.marks.forEach(function(x){if(x.j===jid&&gts){var m=Math.abs(x.ts-gts)/60000;if(m<=30)near=Math.max(near,0.1*(1-m/30));}});
+    var score=vis+near+(c.marked[jid]?0.25:c.today[jid]?0.08:0);
+    sc.push({j:c.cand[jid],score:score,vis:vis});
+  });
+  sc.sort(function(a,b){return b.score-a.score;});
+  return sc;
+}
+// Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
+// Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
+function poolSuggestions(sid,d,onProgress){
+  var pool=poolOf(sid,d).slice().sort(function(a,b){return (a.ts||0)-(b.ts||0);});
+  if(!pool.length)return Promise.resolve([]);
+  var c=sugCtx(sid,d);
   var ids=[];pool.forEach(function(p){ids.push(p.id);});
-  Object.keys(refs).forEach(function(jid){refs[jid].forEach(function(p){ids.push(p.id);});});
+  Object.keys(c.refs).forEach(function(jid){c.refs[jid].forEach(function(p){ids.push(p.id);});});
   var done=0;
   return fpLoadAll().then(function(){ids=ids.filter(function(id){return !FP[id];});}).then(function(){return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id).then(function(){done++;if(onProgress&&!(done%25))onProgress(done,ids.length);});});},Promise.resolve());}).then(function(){
     // seri: kısa aralık ve benzerlik; iz yoksa yalnız 60 saniye
@@ -3787,27 +3828,17 @@ function poolSuggestions(sid,d,onProgress){
       var same=prev&&!SPLIT[p.id]&&(fa&&fb?gap<=SERI_SN&&fpSim(fa,fb)>=SERI_BENZER:gap<=60);
       if(same)g.ids.push(p.id);else groups.push({ids:[p.id],ts:p.ts||0});
     });
-    groups.forEach(function(g){
-      var sc=[];
-      Object.keys(cand).forEach(function(jid){
-        // 2.50: tek benzer resim yerine en benzer üç resmin ortalaması da sayılır; yakın günlerin resmi daha değerli
-        var vis=0,best=[];
-        g.ids.forEach(function(pid){var fa=FP[pid];if(!fa)return;refs[jid].forEach(function(r){var fb=FP[r.id];if(!fb)return;
-          var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(fpSim(fa,fb)*w);});});
-        if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
-        var near=0;
-        sameDay.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=10)near=Math.max(near,0.15*(1-m/10));}});
-        marks.forEach(function(x){if(x.j===jid&&g.ts){var m=Math.abs(x.ts-g.ts)/60000;if(m<=30)near=Math.max(near,0.1*(1-m/30));}});
-        var score=vis+near+(marked[jid]?0.25:today[jid]?0.08:0);
-        sc.push({j:cand[jid],score:score,vis:vis});
-      });
-      sc.sort(function(a,b){return b.score-a.score;});
-      g.top=sc.slice(0,3);
-    });
+    groups.forEach(function(g){g.top=sugScore(c,g.ids,g.ts).slice(0,3);});
     return groups;
   });
 }
-
+/* 2.66: "İşe at" penceresi için seçili fotoğraflara öneri. Yalnız seçilen fotoğrafların izi hesaplanır, hızlıdır. */
+function suggestForIds(ids){
+  var first=get("p:"+ids[0]);if(!first)return Promise.resolve([]);
+  var c=sugCtx(first.s,first.d),ts=first.ts||0;
+  return fpLoadAll().then(function(){return ids.slice(0,12).reduce(function(pr,id){return pr.then(function(){return FP[id]?null:fpOf(id);});},Promise.resolve());})
+    .then(function(){return sugScore(c,ids.slice(0,12),ts).filter(function(x){return x.score>0.05;}).slice(0,4);});
+}
 /* ---------- Önerilerle dağıtma sayfası: #/dagit/<gemi>/<gün> ---------- */
 function sortPage(sid,d){
   var n=poolOf(sid,d).length;
