@@ -360,7 +360,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.74";
+var APP_VER="2.75";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -947,7 +947,7 @@ function mergeStageNames(names){
   if(low.length===1)return low[0];
   var split=low.map(function(n){return n.split(" ");});
   var last=split[0][split[0].length-1];
-  var share=split.every(function(a){return a.length>1&&a[a.length-1]===last;});
+  var share=!/\)$/.test(last)&&split.every(function(a){return a.length>1&&a[a.length-1]===last;});   // 2.74: "(2 pcs)" ortak kelime sayılmaz
   if(share){
     var heads=split.map(function(a){return a.slice(0,a.length-1).join(" ");});
     if(/^(test|inspection|measurement)$/.test(last))last+="s";   // "air and hydrostatic tests"
@@ -1373,6 +1373,8 @@ function stagePhrase(loc,title,text,first){
 }
 function jobStagePhrase(loc,title,text){
   if(!loc||norm(text)===norm(title||""))return enActivityPhrase(loc||"",text);
+  // 2.74: çok kelimeli aşama adı başlıkta aynen geçiyorsa başlık yazılır: "Scrubber Fwd(Ps) Tower saddle ring top up work", "Top up work for the … top up work" değil
+  var nt0=norm(text),nT0=norm(title||"");if(nt0.split(" ").length>=2&&nT0!==nt0&&!/\band\b|&|,/i.test(title||"")&&(" "+nT0+" ").indexOf(" "+nt0+" ")>=0)return enActivityPhrase(loc,enLower(title));
   var ph=enActivityPhrase("",text);
   // 2.45: aşamanın eylemi başlıkta da varsa başlığın eylemi tekrar edilmez:
   // "Clearance measurement for the PS A Bracket", "Rework for the PME camshaft section"
@@ -1396,7 +1398,7 @@ function itemStageSentences(it,d,withLoc,mainKind){
   var major=act.filter(function(e){return !minorStage(e);}).length+(mainKind?1:0);
   if(major)act=act.filter(function(e){return !(e.status==="tamam"&&minorStage(e));});
   var out=[],locUsed=!withLoc,ovs=[];
-  act.forEach(function(e){var ov=it.id&&stageOverride(it.id,e.name);if(ov)ovs.push([e.status,ov]);else groups[e.status].push(e.name.trim());});
+  act.forEach(function(e){var ov=it.id&&stageOverride(it.id,e.name);if(ov)ovs.push([e.status,ov]);else groups[e.status].push(stNorm(e.name));});
   [["started","commenced"],["devam","ongoing"],["tamam","completed"]].forEach(function(pair){
     var names=groups[pair[0]];
     // 2.61: iş bittiği gün başlıkta zaten geçen aşama yazılmaz ("... and clearance measurement have been carried out. Clearance measurement …")
@@ -1439,7 +1441,10 @@ function autoLine(j,d){
   if(kind==="completed"&&act.length){
     // 2.61: önce aşamalar, sonra iş: "Oil filling and test run have been completed and the STB Reduction Gear maintenance has been completed."
     var ms=itemMainSentence(it,kind),ss=itemStageSentences(it,d,false,kind);
-    if(ss.length===1&&/been completed\.$/.test(ss[0])&&ms)add(ss[0].replace(/\.$/,"")+" and the "+ms);
+    if(ss.length===1&&/ (has|have) been completed\.$/.test(ss[0])&&ms&&/ been completed\.$/.test(ms)){
+      // 2.74: "Painting has been completed and the … renewing has been completed" yerine tek tamamlanma
+      var sp=ss[0].replace(/ (has|have) been completed\.$/,"");add(ms.replace(/\.$/,"")+", including "+(/^[A-Z][a-z]/.test(sp)?sp.charAt(0).toLowerCase()+sp.slice(1):sp)+".");}
+    else if(ss.length===1&&/been completed\.$/.test(ss[0])&&ms)add(ss[0].replace(/\.$/,"")+" and the "+ms);
     else{add(ms);ss.forEach(add);}
   }else if(kind==="completed"||kind==="waiting"||!act.length){
     add(itemMainSentence(it,kind));
@@ -1465,7 +1470,7 @@ function enFix(t){
   });
 }
 // 2.18: Planlandı işaretli aşamalar yarınki plana yazılır: "PS Reduction Gear top cover dismounting will be started."
-function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stageReportName(j,s);});}
+function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stNorm(stageReportName(j,s));});}
 function autoPlan(j,d){
   if(idleSince(j,d))return "";   // 2.39: ara verilen işe "yarın devam edecek" cümlesi yazılmaz
   var pl=plannedStages(j,d);
@@ -1617,6 +1622,11 @@ function buildReport(sids,d,opt){
     var nm=sids.map(function(s){return ship(s).name;}).join(" and ").replace(/[^\wğüşıöçĞÜŞİÖÇ .-]+/g," ").trim();
     return {blob:buildDocxBlob(dx),name:nm+" - Daily Report - "+d+".docx",missing:missing};
   });
+}
+
+/* 2.74: aşama adı düzeltmeleri: "Dismounting(2pcs)" → "Dismounting (2 pcs)", "(1 pcs)" → "(1 pc)" */
+function stNorm(n){
+  return String(n||"").trim().replace(/([A-Za-z])\(/g,"$1 (").replace(/\((\d+)\s*(pcs|pc|adet)\)/gi,function(m,k){return "("+k+(k==="1"?" pc)":" pcs)");});
 }
 
 /* ============================ Fotoğraflar (IndexedDB) ============================ */
