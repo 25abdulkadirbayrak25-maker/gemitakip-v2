@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0b1f33">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -337,13 +337,16 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .spaninfo details{margin-top:6px}.spaninfo summary{font-weight:600;color:#0e7490}
 .spaninfo .kv{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
 .spaninfo .stl{font-size:14px;display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid #e2e8f0}
+
+/* 2.67: pencere içeriği kayar, klavye açıkken de liste görünür */
+#modal .sheet{max-height:calc(100% - 12px);overflow-y:auto;-webkit-overflow-scrolling:touch}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.66";
+var APP_VER="2.67";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2700,8 +2703,10 @@ function askDeletePhotos(ids,after){
 }
 /* 2.66: kuyu kodu araması: "det c s", "detc p", "c s" → Det-C ve sancak/iskele. Fotoğraftaki yazıyla aynı kısaltma. */
 function wellQuery(t){
-  var m=/^\s*(?:det\s*-?\s*)?([a-z])\s*([sp]|stb|sb|ps|sancak|iskele)?\s*$/i.exec(String(t||"").replace(/[.]/g," "));
-  if(!m||!/det/i.test(t)&&!m[2])return null;
+  // 2.67: "det" yazılmadıysa harfle taraf arasında boşluk şart: "c s" kuyu araması, "ps" ise düz arama
+  t=String(t||"").replace(/[.]/g," ");
+  var m=/det/i.test(t)?/^\s*det\s*-?\s*([a-z])\s*(s|p|stb|sb|ps|sancak|iskele)?\s*$/i.exec(t):/^\s*([a-z])\s+(s|p|stb|sb|ps|sancak|iskele)\s*$/i.exec(t);
+  if(!m)return null;
   var sd=m[2]?(/^(s|stb|sb|sancak)$/i.test(m[2])?"stb":"ps"):"";
   return {l:m[1].toLowerCase(),side:sd};
 }
@@ -2744,6 +2749,8 @@ ACT.movesel=function(el){
   q.addEventListener("input",function(){
     var w=fold(q.value).split(/\s+/).filter(Boolean),seen={},wc=wellQuery(q.value);
     M.querySelectorAll(".mvjob").forEach(function(bt){
+      // 2.67: öneri kutusundaki düğme aramada sayılmaz; yoksa iş aşağıdaki listede gizleniyordu
+      if(bt.classList.contains("mvsug"))return;
       var ok=wc?wellMatch(wc,bt.getAttribute("data-q")):w.every(function(x){return bt.getAttribute("data-q").indexOf(x)>=0;});
       // aynı iş iki bölümde varsa aramada bir kez görünür
       if(ok&&w.length){if(seen[bt.dataset.m])ok=false;seen[bt.dataset.m]=1;}
@@ -2756,8 +2763,15 @@ ACT.movesel=function(el){
 function modal(html,cb){
   closeModal();
   var o=document.createElement("div");o.id="modal";o.innerHTML='<div class="sheet" role="dialog" aria-modal="true">'+html+'</div>';
+  fitModal(o);
   o.addEventListener("click",function(e){var b=e.target.closest("[data-m]");if(b){var vals={};o.querySelectorAll("[data-ph]").forEach(function(t){vals[t.getAttribute("data-ph")]=t.value;});closeModal();cb(b.getAttribute("data-m"),vals);}else if(e.target===o){closeModal();cb("");}});
   document.body.appendChild(o);
+}
+/* 2.67: klavye açıkken pencere görünen alana sığar; liste klavyenin altında kalmaz */
+function fitModal(o){
+  var vv=window.visualViewport;if(!vv)return;
+  function f(){if(!o.isConnected){vv.removeEventListener("resize",f);vv.removeEventListener("scroll",f);return;}o.style.top=vv.offsetTop+"px";o.style.height=vv.height+"px";o.style.bottom="auto";}
+  vv.addEventListener("resize",f);vv.addEventListener("scroll",f);setTimeout(f,0);
 }
 function closeModal(){var m=$("#modal");if(m)m.remove();var v=$("#viewer");if(v)v.remove();}
 /* Tam boy fotoğraf yalnızca dokununca yüklenir */
