@@ -345,13 +345,18 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .whyline{display:block;background:none;border:0;padding:4px 0;text-align:left;font:inherit;color:#9a3412;font-size:14px;cursor:pointer}
 .whyline.empty{color:#64748b;text-decoration:underline}
 .flagline{display:block;background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:6px 10px;margin:6px 0;text-align:left;font:inherit;font-size:14px;color:#9a3412;width:100%}
+
+/* 2.72: gün ekranında arama ve havuza ekleme üstte sabit */
+.dqbar{position:sticky;top:calc(56px + env(safe-area-inset-top,0px));z-index:15;display:flex;gap:8px;align-items:center;background:var(--bg,#eef2f7);padding:8px 0;margin:0 0 6px}
+.dqbar .q{flex:1;margin:0}
+.dqbar .dqadd{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 14px;min-height:48px;white-space:nowrap}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.71";
+var APP_VER="2.72";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2762,7 +2767,9 @@ function calPage(){
 function dayPage(d){
   var body='<div id="syncwarn">'+syncWarnHTML()+'</div><div class="daynav"><a href="#/day/'+addDays(d,-1)+'" aria-label="Önceki gün">'+ic("back")+'</a><h1>'+fmtLong(d)+'</h1><a href="#/day/'+addDays(d,1)+'" aria-label="Sonraki gün">'+ic("next")+'</a></div>'+seg("ship",UI.ship,true);
   if(VIEW.dqDay!==d){VIEW.dq="";VIEW.dqDay=d;}
-  body+='<input class="q" type="search" placeholder="Bu günde iş ara" data-i="dq" value="'+esc(VIEW.dq)+'" autocomplete="off">';
+  // 2.72: arama kutusu ve havuza fotoğraf ekleme ekranın üstünde sabit kalır; aşağı inince de ulaşılır
+  var ss=shownShips(),addBtn=ss.length===1?'<label class="btn dqadd" aria-label="Galeriden havuza ekle">'+ic("img")+'<span>Havuza</span><input type="file" accept="image/*,application/octet-stream" multiple hidden data-c="addph" data-s="'+ss[0]+'" data-j="" data-d="'+d+'"></label>':'<button class="btn dqadd" data-a="pooladd" data-d="'+d+'" aria-label="Galeriden havuza ekle">'+ic("img")+'<span>Havuza</span></button>';
+  body+='<div class="dqbar"><input class="q" type="search" placeholder="Bu günde iş ara" data-i="dq" value="'+esc(VIEW.dq)+'" autocomplete="off">'+addBtn+'</div>';
   shownShips().forEach(function(s){
     var jobs=dayJobs(s,d),yd=yardDay(s,d),pool=poolOf(s,d),missed=missedPlans(s,d),note=dayNote(s,d);
     body+='<section class="shipsec" style="--c:'+ship(s).color+'"><h2>'+esc(ship(s).name)+(yd?'<small>Tersane '+yd+'. gün'+(dockDay(s,d)?' · Havuz '+dockDay(s,d)+'. gün':'')+'</small>':"")+'<small>'+jobs.length+' iş</small></h2>'+
@@ -2779,6 +2786,10 @@ function dayPage(d){
   body+='<a class="btn primary wide" href="#/report/'+d+'">'+ic("doc")+' Word raporu hazırla</a>';
   return shell(body,"cal",backHead("#/cal","Günlük işler",fmtShort(d)));
 }
+ACT.pooladd=function(el){var d=el.dataset.d;
+  modal('<h3>Hangi geminin havuzuna?</h3>'+shownShips().map(function(s){return '<label class="btn wide">'+esc(ship(s).name)+'<input type="file" accept="image/*,application/octet-stream" multiple hidden data-c="addph" data-s="'+s+'" data-j="" data-d="'+d+'"></label>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(){});
+  document.querySelectorAll('#modal input[type=file]').forEach(function(i){i.addEventListener("change",function(){setTimeout(closeModal,50);});});
+};
 ACT["add-missed"]=function(el){missedPlans(el.dataset.s,el.dataset.d).forEach(function(j){setDayEntry(j.id,el.dataset.d,{on:true});});render(true);};
 CHG.daynote=function(el){setDayNote(el.dataset.s,el.dataset.d,el.dataset.f,el.value);};
 
