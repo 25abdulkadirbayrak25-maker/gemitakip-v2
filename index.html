@@ -346,7 +346,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.67";
+var APP_VER="2.68";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -3796,7 +3796,7 @@ function sugCtx(sid,d){
   // aynı gün işlere atılmış fotoğrafların saatleri ve aşama işaretleme saatleri
   var sameDay=[],marks=[];
   Object.keys(cand).forEach(function(jid){
-    (ix.ph[jid]||[]).forEach(function(p){if(p.d===d&&p.ts)sameDay.push({j:jid,ts:p.ts});});
+    (ix.ph[jid]||[]).forEach(function(p){if(p.d===d&&p.ts)sameDay.push({j:jid,ts:p.ts,id:p.id});});
   });
   // 2.50: fotoğrafların %96'sı o gün aşaması işaretlenmiş bir işe ait; bu işler güçlü öne çıkar
   var marked={};
@@ -3806,20 +3806,25 @@ function sugCtx(sid,d){
   });
   return {d:d,cand:cand,today:today,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
 }
+/* 2.68: gerçek verinle ölçüldü: en güçlü ipucu aynı gün birkaç dakika önce ya da sonra çekilip işe atılmış fotoğraf.
+   Görüntü izi bütün işlere benzer puan veriyordu; artık işler arasındaki farkı sayılıyor, mutlak değeri değil.
+   Aşama işaretleme saati fotoğraf saatini göstermiyor; yalnız "o gün işaretlendi" bilgisi kaldı. */
 function sugScore(c,gids,gts){
-  var sc=[],d=c.d;
+  var sc=[],d=c.d,own={};gids.forEach(function(x){own[x]=1;});
   Object.keys(c.cand).forEach(function(jid){
-    // 2.50: tek benzer resim yerine en benzer üç resmin ortalaması da sayılır; yakın günlerin resmi daha değerli
     var vis=0,best=[];
-    gids.forEach(function(pid){var fa=FP[pid];if(!fa)return;c.refs[jid].forEach(function(r){if(r.id===pid)return;var fb=FP[r.id];if(!fb)return;
+    gids.forEach(function(pid){var fa=FP[pid];if(!fa)return;c.refs[jid].forEach(function(r){if(own[r.id])return;var fb=FP[r.id];if(!fb)return;
       var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(fpSim(fa,fb)*w);});});
     if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
     var near=0;
-    c.sameDay.forEach(function(x){if(x.j===jid&&gts){var m=Math.abs(x.ts-gts)/60000;if(m<=10)near=Math.max(near,0.15*(1-m/10));}});
-    c.marks.forEach(function(x){if(x.j===jid&&gts){var m=Math.abs(x.ts-gts)/60000;if(m<=30)near=Math.max(near,0.1*(1-m/30));}});
-    var score=vis+near+(c.marked[jid]?0.25:c.today[jid]?0.08:0);
-    sc.push({j:c.cand[jid],score:score,vis:vis});
+    c.sameDay.forEach(function(x){if(x.j!==jid||!gts||own[x.id])return;var m=Math.abs(x.ts-gts)/60000;
+      if(m<=3)near=Math.max(near,0.6*(1-m/3));else if(m<=15)near=Math.max(near,0.2*(1-m/15));});
+    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:c.marked[jid]?0.15:c.today[jid]?0.05:0});
   });
+  // görüntü: işlerin ortancasından ne kadar yukarıdaysa o kadar puan
+  var vs=sc.filter(function(x){return x.vis>0;}).map(function(x){return x.vis;}).sort(function(a,b){return a-b;});
+  var med=vs.length?vs[Math.floor(vs.length/2)]:0,top=vs.length?vs[vs.length-1]:0,span=Math.max(0.05,top-med);
+  sc.forEach(function(x){x.score=(x.vis>med?0.5*(x.vis-med)/span:0)+x.near+x.bonus;});
   sc.sort(function(a,b){return b.score-a.score;});
   return sc;
 }
@@ -3851,7 +3856,7 @@ function suggestForIds(ids){
   var first=get("p:"+ids[0]);if(!first)return Promise.resolve([]);
   var c=sugCtx(first.s,first.d),ts=first.ts||0;
   return fpLoadAll().then(function(){return ids.slice(0,12).reduce(function(pr,id){return pr.then(function(){return FP[id]?null:fpOf(id);});},Promise.resolve());})
-    .then(function(){return sugScore(c,ids.slice(0,12),ts).filter(function(x){return x.score>0.05;}).slice(0,4);});
+    .then(function(){return sugScore(c,ids.slice(0,12),ts).filter(function(x){return x.score>0.06;}).slice(0,4);});
 }
 /* ---------- Önerilerle dağıtma sayfası: #/dagit/<gemi>/<gün> ---------- */
 function sortPage(sid,d){
