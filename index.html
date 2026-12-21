@@ -340,13 +340,18 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 
 /* 2.67: pencere içeriği kayar, klavye açıkken de liste görünür */
 #modal .sheet{max-height:calc(100% - 12px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+/* 2.71: bekleme nedeni ve hatırlatma satırları dokunulabilir */
+.whyline{display:block;background:none;border:0;padding:4px 0;text-align:left;font:inherit;color:#9a3412;font-size:14px;cursor:pointer}
+.whyline.empty{color:#64748b;text-decoration:underline}
+.flagline{display:block;background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:6px 10px;margin:6px 0;text-align:left;font:inherit;font-size:14px;color:#9a3412;width:100%}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.70";
+var APP_VER="2.71";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -3255,6 +3260,7 @@ CHG.mailhi=function(el){uiSet({mailHi:el.value});};
 CHG.mailzip=function(el){uiSet({mailZip:el.checked});};
 /* 2.60: rapor ve fotoğraf zip'i Drive'a yüklenir, bağlantıyla paylaşılır, mail uygulaması hazır metinle açılır */
 ACT.mailrep=function(el){
+  if(!el.dataset.flagok){return flagGate(reportSids(),el.dataset.d,function(){el.dataset.flagok="1";ACT.mailrep(el);setTimeout(function(){delete el.dataset.flagok;},500);});}
   var d=el.dataset.d,sids=reportSids(),zip=UI.mailZip!==false,label=el.textContent;
   function st(t){el.textContent=t;}
   el.disabled=true;st("Drive'a bağlanılıyor…");
@@ -3330,6 +3336,7 @@ function makePhotoZip(sid,d,list){
   }).catch(function(e){toast("Zip oluşturulamadı: "+e.message);});
 }
 ACT.word=function(el){
+  if(!el.dataset.flagok){return flagGate(reportSids(),el.dataset.d,function(){el.dataset.flagok="1";ACT.word(el);setTimeout(function(){delete el.dataset.flagok;},500);});}
   if(document.activeElement)document.activeElement.blur();
   var share=el.dataset.mode==="share";
   buildReport(reportSids(),el.dataset.d,{stages:UI.repStages,hl:UI.repHL,small:UI.repSmall}).then(function(r){
@@ -4116,14 +4123,16 @@ ACT.kindmenu=function(el){
   if(cur==="ongoing"&&kk==="commenced")opt.push(['cont','Ongoing','İş daha önce başlamıştı: bugün "devam ediyor" olarak yaz']);
   if(cur==="ongoing"&&kk==="ongoing"&&dayEntry(j.id,d).cont)opt.push(['uncont','Started','İş bugün başladı olarak yaz']);
   if(cur!=="ongoing"&&(cur!=="completed"||doneToday))opt.push(['go','Ongoing',cur==="completed"?'Bugünkü tamamlamayı geri al':cur==="paused"?'Aradan çıkar, iş devam ediyor':'Beklemeden çıkar, iş devam ediyor']);
-  if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede, nedenini seçeceksin']);
+  if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede. Nedeni sonra kartın üstünden seçilebilir']);
   if(cur==="waiting")opt.push(['why','Waiting','Bekleme nedenini değiştir'+((holdInfo(j,d)||{}).why?': şu an '+esc(holdInfo(j,d).why):'')]);
   if(cur!=="paused"&&cur!=="completed")opt.push(['idle','Paused','Ara verildi: bugünün ve yarının raporuna cümle yazılmaz; yeni aşama işaretleyince kendiliğinden döner']);
   if(cur!=="completed")opt.push(['done','Completed','Bütün aşamaları tamamla']);
-  if(!opt.length){toast("Bu iş daha önceki bir günde tamamlandı");return;}
+  // 2.71: rapordan önce hatırlatma işareti, durumdan bağımsız
+  var fl=flagOf(j.id);opt.push(['flag','❗',fl?'Hatırlatmayı düzenle ya da kaldır'+(fl.n?': '+esc(fl.n):''):'Rapordan önce bana bu işi hatırlat']);
   modal('<h3>Durumu değiştir</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+opt.map(function(o){return '<button class="btn wide kindopt" data-m="'+o[0]+'"><b lang="en">'+o[1]+'</b> <small>'+o[2]+'</small></button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;touchJobDay(j.id,d);
-    if(v==="wait"||v==="why"){askWaitWhy(j,d,idle);return;}
+    if(v==="why"){askWaitWhy(j,d,idle);return;}
+    if(v==="flag"){askFlag(j);return;}
     if(v==="go"&&cur==="completed")v="undo";
     if(v==="cont"||v==="uncont"){
       setDayEntry(j.id,d,{cont:v==="cont"});
@@ -4294,7 +4303,7 @@ function phView(list){
 // 2.46: bekleme nedeni seçimi; rapora İngilizce yazılır
 function askWaitWhy(j,d,idle){
   var cur=(holdInfo(j,d)||{}).why||"";
-  modal('<h3>Neyi bekliyor?</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p><button class="btn primary wide" data-m="__none">Neden belirtmeden beklemeye al</button>'+
+  modal('<h3>Neyi bekliyor?</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p><button class="btn wide" data-m="__none">Neden yok</button>'+
     WAIT_WHY.map(function(w){return '<button class="btn wide kindopt'+(cur===w[0]?' on':'')+'" data-m="'+esc(w[0])+'"><b>'+esc(w[1])+'</b> <small lang="en">'+esc(w[0])+'</small></button>';}).join("")+
     '<label>Başka bir neden, İngilizce<input id="ww-x" lang="en" placeholder="ör. hydraulic hoses" value="'+esc(WAIT_WHY.some(function(w){return w[0]===cur;})?"":cur)+'"></label>'+
     '<button class="btn wide" data-m="__x">Yazdığım nedenle kaydet</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
@@ -4309,7 +4318,32 @@ function askWaitWhy(j,d,idle){
   $("#ww-x").addEventListener("input",function(e){typed=e.target.value;});
 }
 
-function waitLine(j,d){var h=kindAt(j,d)==="waiting"&&holdInfo(j,d);return h&&h.why?'<p class="whyline">Bekliyor: <span lang="en">'+esc(h.why)+'</span></p>':"";}
+// 2.71: bekleme nedeni beklemeye alınırken sorulmaz; bekleyen kartın üstündeki satıra dokununca seçilir
+function waitLine(j,d){
+  if(kindAt(j,d)!=="waiting")return flagLine(j);
+  var h=holdInfo(j,d)||{};
+  return '<button class="whyline'+(h.why?'':' empty')+'" data-a="waitwhy" data-j="'+j.id+'" data-d="'+d+'">'+(h.why?'Bekliyor: <span lang="en">'+esc(h.why)+'</span>':'Bekleme nedeni seç')+'</button>'+flagLine(j);
+}
+ACT.waitwhy=function(el){var j=job(el.dataset.j);if(j)askWaitWhy(j,el.dataset.d,idleSince(j,el.dataset.d));};
+/* 2.71: ❗ hatırlatma işareti: yalnız uygulamada görünür, rapora girmez; rapor hazırlanırken hatırlatılır */
+function flagOf(jid){var r=get("fl:"+jid);return r&&r.v?r:null;}
+function flagLine(j){var f=flagOf(j.id);return f?'<button class="flagline" data-a="flagedit" data-j="'+j.id+'">❗ '+(f.n?esc(f.n):'Hatırlatma')+'</button>':"";}
+ACT.flagedit=function(el){var j=job(el.dataset.j);if(j)askFlag(j);};
+function askFlag(j){
+  var f=flagOf(j.id);
+  modal('<h3>❗ Hatırlatma</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'<br>Raporu hazırlarken bu iş sana hatırlatılır. Rapora girmez.</p><label>Not, isteğe bağlı<input data-ph="n" value="'+esc(f&&f.n||"")+'" placeholder="ör. ölçüm değerlerini ekle"></label>'+
+    '<button class="btn primary wide" data-m="ok">'+(f?'Kaydet':'İşaretle')+'</button>'+(f?'<button class="btn warn wide" data-m="off">Hatırlatmayı kaldır</button>':'')+'<button class="btn wide" data-m="">Vazgeç</button>',function(v,vals){
+    if(v==="ok"){put("fl:"+j.id,{v:true,n:String(vals&&vals.n||"").trim()});saveNow();render(true);toast("❗ İşaretlendi");}
+    else if(v==="off"){put("fl:"+j.id,{v:false});saveNow();render(true);toast("Hatırlatma kaldırıldı");}
+  });
+}
+// Rapordan önce: o günün raporundaki işaretli işler gösterilir
+function flagGate(sids,d,go){
+  var list=[];sids.forEach(function(s){reportJobs(s,d).forEach(function(j){var f=flagOf(j.id);if(f)list.push([j,f]);});});
+  if(!list.length)return go();
+  modal('<h3>❗ '+list.length+' hatırlatma</h3>'+list.map(function(x){return '<a class="btn wide left" href="#/job/'+x[0].id+'/'+d+'"><b>'+esc(x[0].loc)+'</b>&nbsp;'+esc(jobTitle(x[0]))+(x[1].n?'<br><small>'+esc(x[1].n)+'</small>':'')+'</a>';}).join("")+
+    '<button class="btn primary wide" data-m="go">Raporu yine de hazırla</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){if(v==="go")go();});
+}
 
 /* ============================ Sürükle bırak: başlık ve koşul ============================
    İş kaydında: q=[{id,q,o:[cevaplar]}], aşamada g (başlık), when={q,v}, after=[aşama id].
