@@ -350,13 +350,17 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .dqbar{position:sticky;top:calc(56px + env(safe-area-inset-top,0px));z-index:15;display:flex;gap:8px;align-items:center;background:var(--bg,#eef2f7);padding:8px 0;margin:0 0 6px}
 .dqbar .q{flex:1;margin:0}
 .dqbar .dqadd{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 14px;min-height:48px;white-space:nowrap}
+
+/* 2.74 */
+.cardsen{display:block;margin:10px 0 4px;font-size:14px;color:var(--t2)}
+.cardsen textarea{margin-top:4px;font-size:15px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.73";
+var APP_VER="2.74";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -4279,7 +4283,7 @@ function jobCard(j,d,onPage,srch){
     // 2.29: işin adına basınca aşamalar açılır, tekrar basınca kapanır
     '<button class="title" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'">'+head+'</button>'+waitLine(j,d)+
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
-    (open?conds+'<div class="gens">'+rows+'</div>'+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><a class="btn fold-edit" href="#/edit/'+j.id+'/'+d+'">✎ Düzenle</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
+    (open?conds+'<div class="gens">'+rows+'</div>'+cardSentence(j,d)+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><a class="btn fold-edit" href="#/edit/'+j.id+'/'+d+'">✎ Düzenle</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
@@ -4362,6 +4366,15 @@ function flagGate(sids,d,go){
   if(!list.length)return go();
   modal('<h3>❗ '+list.length+' hatırlatma</h3>'+list.map(function(x){return '<a class="btn wide left" href="#/job/'+x[0].id+'/'+d+'"><b>'+esc(x[0].loc)+'</b>&nbsp;'+esc(jobTitle(x[0]))+(x[1].n?'<br><small>'+esc(x[1].n)+'</small>':'')+'</a>';}).join("")+
     '<button class="btn primary wide" data-m="go">Raporu yine de hazırla</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){if(v==="go")go();});
+}
+
+/* 2.74: açılan kartta günün rapor cümlesi görünür ve değiştirilebilir */
+function cardSentence(j,d){
+  if(isGeneralView(j))return "";
+  var y=dayEntry(j.id,d),k=kindAt(j,d);
+  if(k==="waiting")return '<p class="hint cardsen">Bekleyen iş raporun yazılı bölümlerine girmez.</p>';
+  return '<label class="cardsen">Rapor cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">otomatiğe dön</button>':"")+
+    '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>';
 }
 
 /* ============================ Sürükle bırak: başlık ve koşul ============================
