@@ -346,7 +346,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.68";
+var APP_VER="2.69";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1945,6 +1945,142 @@ document.addEventListener("visibilitychange",function(){
   if(document.querySelector("[data-th].thfail"))setTimeout(paintThumbs,300);
 });
 
+/* ============================ Görüntü tanıma (2.69) ============================
+   MobileNetV2 0.5, telefonda ve internetsiz çalışır. Model ağırlıkları "model/mnv2.bin" (0.7 MB) bir kez indirilir,
+   cihazda saklanır. Her fotoğrafın küçük resminden 1280 sayılık bir iz çıkarılır; iki fotoğrafın benzerliği bu izlerin açısıdır.
+   Hesap ayrı bir iş parçacığında yapılır, ekran donmaz. İz yalnız bu cihazda tutulur (IndexedDB "kv", anahtar em:<id>). */
+var EM={},EM_N={},EM_W=null,EM_Q={},EM_SEQ=0,EM_STATE={on:false,err:"",done:0,todo:0,busy:false};
+var EM_OPS=[{"op":"conv","n":"Conv1","i":"in","k":3,"s":2,"same":true,"cin":3,"cout":16,"relu":1,"wo":0,"wn":432,"so":432,"bo":496},{"op":"dw","n":"expanded_conv_depthwise","i":"Conv1","k":3,"s":1,"same":true,"cin":16,"cout":16,"relu":1,"wo":560,"wn":144,"so":704,"bo":768},{"op":"conv","n":"expanded_conv_project","i":"expanded_conv_depthwise","k":1,"s":1,"same":true,"cin":16,"cout":8,"relu":0,"wo":832,"wn":128,"so":960,"bo":992},{"op":"conv","n":"block_1_expand","i":"expanded_conv_project","k":1,"s":1,"same":true,"cin":8,"cout":48,"relu":1,"wo":1024,"wn":384,"so":1408,"bo":1600},{"op":"pad","n":"block_1_pad","i":"block_1_expand","p":[0,1,0,1]},{"op":"dw","n":"block_1_depthwise","i":"block_1_pad","k":3,"s":2,"same":false,"cin":48,"cout":48,"relu":1,"wo":1792,"wn":432,"so":2224,"bo":2416},{"op":"conv","n":"block_1_project","i":"block_1_depthwise","k":1,"s":1,"same":true,"cin":48,"cout":16,"relu":0,"wo":2608,"wn":768,"so":3376,"bo":3440},{"op":"conv","n":"block_2_expand","i":"block_1_project","k":1,"s":1,"same":true,"cin":16,"cout":96,"relu":1,"wo":3504,"wn":1536,"so":5040,"bo":5424},{"op":"dw","n":"block_2_depthwise","i":"block_2_expand","k":3,"s":1,"same":true,"cin":96,"cout":96,"relu":1,"wo":5808,"wn":864,"so":6672,"bo":7056},{"op":"conv","n":"block_2_project","i":"block_2_depthwise","k":1,"s":1,"same":true,"cin":96,"cout":16,"relu":0,"wo":7440,"wn":1536,"so":8976,"bo":9040},{"op":"add","n":"block_2_add","a":"block_1_project","b":"block_2_project"},{"op":"conv","n":"block_3_expand","i":"block_2_add","k":1,"s":1,"same":true,"cin":16,"cout":96,"relu":1,"wo":9104,"wn":1536,"so":10640,"bo":11024},{"op":"pad","n":"block_3_pad","i":"block_3_expand","p":[0,1,0,1]},{"op":"dw","n":"block_3_depthwise","i":"block_3_pad","k":3,"s":2,"same":false,"cin":96,"cout":96,"relu":1,"wo":11408,"wn":864,"so":12272,"bo":12656},{"op":"conv","n":"block_3_project","i":"block_3_depthwise","k":1,"s":1,"same":true,"cin":96,"cout":16,"relu":0,"wo":13040,"wn":1536,"so":14576,"bo":14640},{"op":"conv","n":"block_4_expand","i":"block_3_project","k":1,"s":1,"same":true,"cin":16,"cout":96,"relu":1,"wo":14704,"wn":1536,"so":16240,"bo":16624},{"op":"dw","n":"block_4_depthwise","i":"block_4_expand","k":3,"s":1,"same":true,"cin":96,"cout":96,"relu":1,"wo":17008,"wn":864,"so":17872,"bo":18256},{"op":"conv","n":"block_4_project","i":"block_4_depthwise","k":1,"s":1,"same":true,"cin":96,"cout":16,"relu":0,"wo":18640,"wn":1536,"so":20176,"bo":20240},{"op":"add","n":"block_4_add","a":"block_3_project","b":"block_4_project"},{"op":"conv","n":"block_5_expand","i":"block_4_add","k":1,"s":1,"same":true,"cin":16,"cout":96,"relu":1,"wo":20304,"wn":1536,"so":21840,"bo":22224},{"op":"dw","n":"block_5_depthwise","i":"block_5_expand","k":3,"s":1,"same":true,"cin":96,"cout":96,"relu":1,"wo":22608,"wn":864,"so":23472,"bo":23856},{"op":"conv","n":"block_5_project","i":"block_5_depthwise","k":1,"s":1,"same":true,"cin":96,"cout":16,"relu":0,"wo":24240,"wn":1536,"so":25776,"bo":25840},{"op":"add","n":"block_5_add","a":"block_4_add","b":"block_5_project"},{"op":"conv","n":"block_6_expand","i":"block_5_add","k":1,"s":1,"same":true,"cin":16,"cout":96,"relu":1,"wo":25904,"wn":1536,"so":27440,"bo":27824},{"op":"pad","n":"block_6_pad","i":"block_6_expand","p":[0,1,0,1]},{"op":"dw","n":"block_6_depthwise","i":"block_6_pad","k":3,"s":2,"same":false,"cin":96,"cout":96,"relu":1,"wo":28208,"wn":864,"so":29072,"bo":29456},{"op":"conv","n":"block_6_project","i":"block_6_depthwise","k":1,"s":1,"same":true,"cin":96,"cout":32,"relu":0,"wo":29840,"wn":3072,"so":32912,"bo":33040},{"op":"conv","n":"block_7_expand","i":"block_6_project","k":1,"s":1,"same":true,"cin":32,"cout":192,"relu":1,"wo":33168,"wn":6144,"so":39312,"bo":40080},{"op":"dw","n":"block_7_depthwise","i":"block_7_expand","k":3,"s":1,"same":true,"cin":192,"cout":192,"relu":1,"wo":40848,"wn":1728,"so":42576,"bo":43344},{"op":"conv","n":"block_7_project","i":"block_7_depthwise","k":1,"s":1,"same":true,"cin":192,"cout":32,"relu":0,"wo":44112,"wn":6144,"so":50256,"bo":50384},{"op":"add","n":"block_7_add","a":"block_6_project","b":"block_7_project"},{"op":"conv","n":"block_8_expand","i":"block_7_add","k":1,"s":1,"same":true,"cin":32,"cout":192,"relu":1,"wo":50512,"wn":6144,"so":56656,"bo":57424},{"op":"dw","n":"block_8_depthwise","i":"block_8_expand","k":3,"s":1,"same":true,"cin":192,"cout":192,"relu":1,"wo":58192,"wn":1728,"so":59920,"bo":60688},{"op":"conv","n":"block_8_project","i":"block_8_depthwise","k":1,"s":1,"same":true,"cin":192,"cout":32,"relu":0,"wo":61456,"wn":6144,"so":67600,"bo":67728},{"op":"add","n":"block_8_add","a":"block_7_add","b":"block_8_project"},{"op":"conv","n":"block_9_expand","i":"block_8_add","k":1,"s":1,"same":true,"cin":32,"cout":192,"relu":1,"wo":67856,"wn":6144,"so":74000,"bo":74768},{"op":"dw","n":"block_9_depthwise","i":"block_9_expand","k":3,"s":1,"same":true,"cin":192,"cout":192,"relu":1,"wo":75536,"wn":1728,"so":77264,"bo":78032},{"op":"conv","n":"block_9_project","i":"block_9_depthwise","k":1,"s":1,"same":true,"cin":192,"cout":32,"relu":0,"wo":78800,"wn":6144,"so":84944,"bo":85072},{"op":"add","n":"block_9_add","a":"block_8_add","b":"block_9_project"},{"op":"conv","n":"block_10_expand","i":"block_9_add","k":1,"s":1,"same":true,"cin":32,"cout":192,"relu":1,"wo":85200,"wn":6144,"so":91344,"bo":92112},{"op":"dw","n":"block_10_depthwise","i":"block_10_expand","k":3,"s":1,"same":true,"cin":192,"cout":192,"relu":1,"wo":92880,"wn":1728,"so":94608,"bo":95376},{"op":"conv","n":"block_10_project","i":"block_10_depthwise","k":1,"s":1,"same":true,"cin":192,"cout":48,"relu":0,"wo":96144,"wn":9216,"so":105360,"bo":105552},{"op":"conv","n":"block_11_expand","i":"block_10_project","k":1,"s":1,"same":true,"cin":48,"cout":288,"relu":1,"wo":105744,"wn":13824,"so":119568,"bo":120720},{"op":"dw","n":"block_11_depthwise","i":"block_11_expand","k":3,"s":1,"same":true,"cin":288,"cout":288,"relu":1,"wo":121872,"wn":2592,"so":124464,"bo":125616},{"op":"conv","n":"block_11_project","i":"block_11_depthwise","k":1,"s":1,"same":true,"cin":288,"cout":48,"relu":0,"wo":126768,"wn":13824,"so":140592,"bo":140784},{"op":"add","n":"block_11_add","a":"block_10_project","b":"block_11_project"},{"op":"conv","n":"block_12_expand","i":"block_11_add","k":1,"s":1,"same":true,"cin":48,"cout":288,"relu":1,"wo":140976,"wn":13824,"so":154800,"bo":155952},{"op":"dw","n":"block_12_depthwise","i":"block_12_expand","k":3,"s":1,"same":true,"cin":288,"cout":288,"relu":1,"wo":157104,"wn":2592,"so":159696,"bo":160848},{"op":"conv","n":"block_12_project","i":"block_12_depthwise","k":1,"s":1,"same":true,"cin":288,"cout":48,"relu":0,"wo":162000,"wn":13824,"so":175824,"bo":176016},{"op":"add","n":"block_12_add","a":"block_11_add","b":"block_12_project"},{"op":"conv","n":"block_13_expand","i":"block_12_add","k":1,"s":1,"same":true,"cin":48,"cout":288,"relu":1,"wo":176208,"wn":13824,"so":190032,"bo":191184},{"op":"pad","n":"block_13_pad","i":"block_13_expand","p":[0,1,0,1]},{"op":"dw","n":"block_13_depthwise","i":"block_13_pad","k":3,"s":2,"same":false,"cin":288,"cout":288,"relu":1,"wo":192336,"wn":2592,"so":194928,"bo":196080},{"op":"conv","n":"block_13_project","i":"block_13_depthwise","k":1,"s":1,"same":true,"cin":288,"cout":80,"relu":0,"wo":197232,"wn":23040,"so":220272,"bo":220592},{"op":"conv","n":"block_14_expand","i":"block_13_project","k":1,"s":1,"same":true,"cin":80,"cout":480,"relu":1,"wo":220912,"wn":38400,"so":259312,"bo":261232},{"op":"dw","n":"block_14_depthwise","i":"block_14_expand","k":3,"s":1,"same":true,"cin":480,"cout":480,"relu":1,"wo":263152,"wn":4320,"so":267472,"bo":269392},{"op":"conv","n":"block_14_project","i":"block_14_depthwise","k":1,"s":1,"same":true,"cin":480,"cout":80,"relu":0,"wo":271312,"wn":38400,"so":309712,"bo":310032},{"op":"add","n":"block_14_add","a":"block_13_project","b":"block_14_project"},{"op":"conv","n":"block_15_expand","i":"block_14_add","k":1,"s":1,"same":true,"cin":80,"cout":480,"relu":1,"wo":310352,"wn":38400,"so":348752,"bo":350672},{"op":"dw","n":"block_15_depthwise","i":"block_15_expand","k":3,"s":1,"same":true,"cin":480,"cout":480,"relu":1,"wo":352592,"wn":4320,"so":356912,"bo":358832},{"op":"conv","n":"block_15_project","i":"block_15_depthwise","k":1,"s":1,"same":true,"cin":480,"cout":80,"relu":0,"wo":360752,"wn":38400,"so":399152,"bo":399472},{"op":"add","n":"block_15_add","a":"block_14_add","b":"block_15_project"},{"op":"conv","n":"block_16_expand","i":"block_15_add","k":1,"s":1,"same":true,"cin":80,"cout":480,"relu":1,"wo":399792,"wn":38400,"so":438192,"bo":440112},{"op":"dw","n":"block_16_depthwise","i":"block_16_expand","k":3,"s":1,"same":true,"cin":480,"cout":480,"relu":1,"wo":442032,"wn":4320,"so":446352,"bo":448272},{"op":"conv","n":"block_16_project","i":"block_16_depthwise","k":1,"s":1,"same":true,"cin":480,"cout":160,"relu":0,"wo":450192,"wn":76800,"so":526992,"bo":527632},{"op":"conv","n":"Conv_1","i":"block_16_project","k":1,"s":1,"same":false,"cin":160,"cout":1280,"relu":1,"wo":528272,"wn":204800,"so":733072,"bo":738192},{"op":"gap","n":"global_average_pooling2d","i":"Conv_1"}];
+/* MobileNetV2 0.5 çıkarımı, saf JavaScript. Girdi 224x224 RGB (Uint8 dizi), çıktı 1280 boyutlu Float32Array. */
+function MNV2(ops,buf){
+  var W={};
+  ops.forEach(function(o){
+    if(o.op!=="conv"&&o.op!=="dw")return;
+    var q=new Int8Array(buf,o.wo,o.wn),sc=new Float32Array(buf,o.so,o.cout),b=new Float32Array(buf,o.bo,o.cout),w=new Float32Array(o.wn),n=o.cout;
+    for(var i=0;i<o.wn;i++)w[i]=q[i]*sc[i%n];
+    W[o.n]={w:w,b:b};
+  });
+  function pad(t,p){var H=t.h+p[0]+p[1],Wd=t.w+p[2]+p[3],C=t.c,o=new Float32Array(H*Wd*C);
+    for(var y=0;y<t.h;y++){o.set(t.d.subarray(y*t.w*C,(y+1)*t.w*C),((y+p[0])*Wd+p[2])*C);}return {d:o,h:H,w:Wd,c:C};}
+  function samePad(t,k,s){var oh=Math.ceil(t.h/s),ow=Math.ceil(t.w/s),ph=Math.max((oh-1)*s+k-t.h,0),pw=Math.max((ow-1)*s+k-t.w,0);
+    return [Math.floor(ph/2),ph-Math.floor(ph/2),Math.floor(pw/2),pw-Math.floor(pw/2)];}
+  function conv(t,o){
+    var k=o.k,s=o.s,ww=W[o.n],w=ww.w,b=ww.b,CI=o.cin,CO=o.cout,relu=o.relu;
+    if(o.same&&(k>1))t=pad(t,samePad(t,k,s));
+    var OH=Math.floor((t.h-k)/s)+1,OW=Math.floor((t.w-k)/s)+1,out=new Float32Array(OH*OW*CO),d=t.d,TW=t.w;
+    for(var y=0;y<OH;y++)for(var x=0;x<OW;x++){
+      var ob=(y*OW+x)*CO;for(var co=0;co<CO;co++)out[ob+co]=b[co];
+      for(var ky=0;ky<k;ky++)for(var kx=0;kx<k;kx++){
+        var ib=((y*s+ky)*TW+(x*s+kx))*CI,wb=(ky*k+kx)*CI*CO;
+        for(var ci=0;ci<CI;ci++){var v=d[ib+ci];if(v===0)continue;var wr=wb+ci*CO;for(co=0;co<CO;co++)out[ob+co]+=v*w[wr+co];}
+      }
+      if(relu)for(co=0;co<CO;co++){var z=out[ob+co];out[ob+co]=z<0?0:z>6?6:z;}
+    }
+    return {d:out,h:OH,w:OW,c:CO};
+  }
+  function dw(t,o){
+    var k=o.k,s=o.s,ww=W[o.n],w=ww.w,b=ww.b,C=o.cout,relu=o.relu;
+    if(o.same&&k>1)t=pad(t,samePad(t,k,s));
+    var OH=Math.floor((t.h-k)/s)+1,OW=Math.floor((t.w-k)/s)+1,out=new Float32Array(OH*OW*C),d=t.d,TW=t.w;
+    for(var y=0;y<OH;y++)for(var x=0;x<OW;x++){
+      var ob=(y*OW+x)*C;for(var c=0;c<C;c++)out[ob+c]=b[c];
+      for(var ky=0;ky<k;ky++)for(var kx=0;kx<k;kx++){var ib=((y*s+ky)*TW+(x*s+kx))*C,wb=(ky*k+kx)*C;for(c=0;c<C;c++)out[ob+c]+=d[ib+c]*w[wb+c];}
+      if(relu)for(c=0;c<C;c++){var z=out[ob+c];out[ob+c]=z<0?0:z>6?6:z;}
+    }
+    return {d:out,h:OH,w:OW,c:C};
+  }
+  // son kullanımı bilinen ara sonuçlar bellekten atılır
+  var last={};ops.forEach(function(o,i){[o.i,o.a,o.b].forEach(function(n){if(n)last[n]=i;});});
+  return function(rgb){
+    var x=new Float32Array(224*224*3);for(var i=0;i<x.length;i++)x[i]=rgb[i]/127.5-1;
+    var T={in:{d:x,h:224,w:224,c:3}},res=null;
+    ops.forEach(function(o,i){
+      var r;
+      if(o.op==="pad")r=pad(T[o.i],o.p);
+      else if(o.op==="conv")r=conv(T[o.i],o);
+      else if(o.op==="dw")r=dw(T[o.i],o);
+      else if(o.op==="add"){var a=T[o.a],bb=T[o.b],d=new Float32Array(a.d.length);for(var j=0;j<d.length;j++)d[j]=a.d[j]+bb.d[j];r={d:d,h:a.h,w:a.w,c:a.c};}
+      else if(o.op==="gap"){var t=T[o.i],g=new Float32Array(t.c),n=t.h*t.w;for(var p=0;p<n;p++)for(var c=0;c<t.c;c++)g[c]+=t.d[p*t.c+c];for(c=0;c<t.c;c++)g[c]/=n;res=g;return;}
+      T[o.n]=r;
+      Object.keys(T).forEach(function(k){if(last[k]!==undefined&&last[k]<=i&&k!==o.n)delete T[k];});
+    });
+    return res;
+  };
+}
+
+function emWorkerSrc(){
+  return MNV2.toString()+'\nvar RUN=null;onmessage=function(e){var m=e.data;if(m.init){try{RUN=MNV2(m.ops,m.buf);postMessage({ready:true});}catch(x){postMessage({ready:false,err:String(x)});}return;}'+
+    'try{var r=RUN(new Uint8Array(m.rgb));postMessage({k:m.k,e:r.buffer},[r.buffer]);}catch(x){postMessage({k:m.k,err:String(x)});}};';
+}
+function emModelBuf(){
+  return idbGet("kv","model:mnv2").then(function(b){
+    if(b&&b.byteLength>700000)return b;
+    if(!navigator.onLine)throw new Error("Görüntü tanıma modeli için bir kez internet gerekiyor");
+    return fetch("model/mnv2.bin",{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("Model indirilemedi "+r.status);return r.arrayBuffer();})
+      .then(function(ab){netCount("down",ab.byteLength);return idbPut("kv","model:mnv2",ab).then(function(){return ab;});});
+  });
+}
+function emStart(){
+  if(EM_W)return EM_W;
+  EM_W=emModelBuf().then(function(buf){
+    return new Promise(function(res,rej){
+      var w=new Worker(URL.createObjectURL(new Blob([emWorkerSrc()],{type:"text/javascript"})));
+      w.onmessage=function(e){var m=e.data;
+        if(m.ready!==undefined){if(m.ready){EM_STATE.on=true;res(w);}else rej(new Error(m.err));return;}
+        var q=EM_Q[m.k];delete EM_Q[m.k];if(!q)return;if(m.err)q.rej(new Error(m.err));else q.res(new Float32Array(m.e));};
+      w.onerror=function(e){rej(new Error(e.message||"çalışmadı"));};
+      w.postMessage({init:true,ops:EM_OPS,buf:buf.slice(0)});
+    });
+  }).catch(function(e){EM_STATE.err=e.message||String(e);EM_W=null;throw e;});
+  return EM_W;
+}
+function emRun(rgb){return emStart().then(function(w){return new Promise(function(res,rej){var k=++EM_SEQ;EM_Q[k]={res:res,rej:rej};w.postMessage({k:k,rgb:rgb.buffer},[rgb.buffer]);});});}
+function emPack(f){var mx=0,i;for(i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];var q=new Int8Array(f.length);if(mx>0)for(i=0;i<f.length;i++)q[i]=Math.round(f[i]/mx*127);return q;}
+function emNorm(q){var s=0;for(var i=0;i<q.length;i++)s+=q[i]*q[i];return Math.sqrt(s)||1;}
+function emSim(a,b){var qa=EM[a],qb=EM[b];if(!qa||!qb)return null;var s=0;for(var i=0;i<qa.length;i++)s+=qa[i]*qb[i];return s/(EM_N[a]*EM_N[b]);}
+var EM_ALL=null;
+function emLoadAll(){
+  if(EM_ALL)return EM_ALL;
+  var r=IDBKeyRange.bound("em:","em:\uffff");
+  EM_ALL=Promise.all([idbReq("kv","readonly",function(o){return o.getAllKeys(r);}),idbReq("kv","readonly",function(o){return o.getAll(r);})]).then(function(a){
+    a[0].forEach(function(k,i){var id=k.slice(3),q=a[1][i];if(q&&!EM[id]){q=q instanceof Int8Array?q:new Int8Array(q);EM[id]=q;EM_N[id]=emNorm(q);}});
+  }).catch(function(){EM_ALL=null;});
+  return EM_ALL;
+}
+// Bir fotoğrafın izi: önce bellek, sonra cihaz, yoksa küçük resimden hesaplanır. Küçük resim yoksa null.
+function emOf(id){
+  if(EM[id])return Promise.resolve(EM[id]);
+  return thLimit(function(){return idbGet("thumb",id);}).then(function(u){
+    if(!u)return null;
+    return loadImage(dataUrlToBlob(u)).then(function(img){
+      var cv=document.createElement("canvas");cv.width=224;cv.height=224;var g=cv.getContext("2d");g.drawImage(img,0,0,224,224);if(img.close)img.close();
+      var px=g.getImageData(0,0,224,224).data,rgb=new Uint8Array(224*224*3);
+      for(var i=0,j=0;i<px.length;i+=4){rgb[j++]=px[i];rgb[j++]=px[i+1];rgb[j++]=px[i+2];}
+      return emRun(rgb);
+    }).then(function(f){var q=emPack(f);EM[id]=q;EM_N[id]=emNorm(q);return idbPut("kv","em:"+id,q).catch(function(){}).then(function(){return q;});});
+  }).catch(function(){return null;});
+}
+// Arka planda bütün fotoğraflar sırayla taranır; uygulama arka plandayken ya da fotoğraf inerken bekler
+function emIndexAll(onTick){
+  if(EM_STATE.busy)return Promise.resolve();
+  EM_STATE.busy=true;
+  return Promise.all([emLoadAll(),idbKeys("thumb")]).then(function(r){
+    var live={};Object.keys(DB.r).forEach(function(k){if(k.indexOf("p:")===0&&!DB.r[k].x)live[k.slice(2)]=1;});
+    // önce havuz, sonra işlerdeki en yeni fotoğraflar
+    var todo=r[1].filter(function(id){return live[id]&&!EM[id];});
+    todo.sort(function(a,b){var pa=get("p:"+a)||{},pb=get("p:"+b)||{};return (pa.j?1:0)-(pb.j?1:0)||(pb.ts||0)-(pa.ts||0);});
+    EM_STATE.todo=todo.length;EM_STATE.done=0;
+    var i=0;
+    function next(){
+      if(i>=todo.length){EM_STATE.busy=false;if(onTick)onTick();return;}
+      if(document.hidden||DRV.dl.busy){setTimeout(next,3000);return;}
+      var id=todo[i++];
+      emOf(id).then(function(){EM_STATE.done++;if(onTick&&EM_STATE.done%10===0)onTick();setTimeout(next,40);},function(){setTimeout(next,40);});
+    }
+    return emStart().then(next);
+  }).catch(function(e){EM_STATE.busy=false;EM_STATE.err=e.message||String(e);});
+}
+
 /* ============================ İnternet sayacı ============================ */
 var NET=lsGet(K_NET,null)||{down:0,up:0,since:Date.now(),days:{},months:{}},NET_T=null;
 function netCount(dir,bytes){
@@ -2655,6 +2791,7 @@ function runAddPhotos(arr,s,j,d,retry){
     });
   },function(){addNow();});
   function addNow(){
+  setTimeout(function(){try{emIndexAll();}catch(e){}},4000);
   addPhotoFiles(arr,s,j,d,function(i,n){toast((retry?"Yeniden deneniyor ":"Fotoğraf ekleniyor ")+i+" / "+n);}).then(function(r){
     if(j&&r.ok)Object.keys(r.days).forEach(function(x){setDayEntry(j,x,{on:true});});
     var other=Object.keys(r.days).filter(function(x){return x!==d;}).sort();
@@ -3198,7 +3335,7 @@ function setPage(){
       '<div class="row"><button class="btn primary" data-a="drv-connect">'+(c.enabled?"Yeniden bağlan":"Bağlan")+'</button>'+(c.enabled?'<button class="btn" data-a="drv-sync">Şimdi eşitle</button><button class="btn" data-a="drv-off">Bağlantıyı kes</button>':"")+'</div>'+
       '<label>Drive dosya seçici API anahtarı<input data-c="pickerkey" value="'+esc(c.pickerKey||"")+'" autocomplete="off"></label>'+
       '<label class="check"><input type="checkbox" data-c="autoup"'+(c.autoUp?" checked":"")+'> Yeni fotoğraflar kendiliğinden yüklensin</label>'+
-      '<button class="btn wide" data-a="thcheck">Küçük resimleri kontrol et ve onar</button><p class="hint" id="thcheck-out"></p><button class="btn wide" data-a="taniup">Fotoğraf teşhis kaydını Drive\'a gönder</button><div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
+      '<button class="btn wide" data-a="thcheck">Küçük resimleri kontrol et ve onar</button><p class="hint" id="thcheck-out"></p><div class="kv"><span>Görüntü tanıma</span><b id="em-st">'+emStatus()+'</b></div><button class="btn wide" data-a="emscan">Fotoğrafları şimdi tanı</button><button class="btn wide" data-a="taniup">Fotoğraf teşhis kaydını Drive\'a gönder</button><div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
     '<h3 class="sh">İnternet kullanımı</h3><div class="card pad"><div id="net-usage">'+netHTML()+'</div><p class="hint">Programın Drive için harcadığı yaklaşık veri.</p><button class="btn" data-a="net-reset">Sayacı sıfırla</button></div>'+
     '<h3 class="sh">Rapor ve yedek</h3><div class="card pad"><label>Word yazı tipi<input data-c="font" value="'+esc(docxFont())+'"></label>'+
       '<div class="row"><button class="btn" data-a="backup">Veri yedeği indir</button><label class="btn">Yedekten birleştir<input type="file" accept=".json" hidden data-c="restore"></label></div><p class="hint">Yedekte fotoğraf yoktur; fotoğraflar Drive eşitlemesiyle korunur.</p></div>'+
@@ -3409,6 +3546,7 @@ loadDB().then(function(){
   setTimeout(function(){try{tlogStart();}catch(e){}},800);
   setTimeout(function(){try{fixPortraitPool();}catch(e){}},1500);
   setTimeout(function(){try{upgradeThumbs();}catch(e){}},6000);
+  setTimeout(function(){try{emIndexAll();}catch(e){}},20000);
   try{fix1210();}catch(e){}
   try{fixNew();}catch(e){}
   try{fix1212();}catch(e){}
@@ -3487,6 +3625,18 @@ ACT.taniup=function(el){
     var body=JSON.stringify({v:APP_VER,dv:devId(),at:new Date().toISOString(),log:JSON.parse(localStorage.getItem("ikg_tani")||"[]"),photos:recs,keysOnlyInDb:r[0].filter(function(k){return !DB.r["p:"+k];}).slice(0,200)});
     return folders().then(function(c){return multipart({name:"teshis-"+devId()+"-"+todayISO()+".json",parents:[c.root]},new Blob([body],{type:"application/json"}));});
   });}).then(function(){el.textContent="Gönderildi";toast("Teşhis kaydı Drive'a gönderildi");},function(e){el.disabled=false;el.textContent="Tekrar dene";toast(e.message||"Gönderilemedi");});
+};
+
+/* 2.69: görüntü tanıma durumu ve elle başlatma */
+function emStatus(){
+  var n=Object.keys(EM).length;
+  if(EM_STATE.err&&!EM_STATE.on)return "çalışmıyor: "+EM_STATE.err;
+  if(EM_STATE.busy)return n+" tanındı, "+Math.max(0,EM_STATE.todo-EM_STATE.done)+" sırada";
+  return n+" fotoğraf tanındı";
+}
+ACT.emscan=function(el){el.disabled=true;el.textContent="Tanınıyor…";EM_STATE.err="";
+  emIndexAll(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();}).then(function(){el.disabled=false;el.textContent="Fotoğrafları şimdi tanı";var b=document.getElementById("em-st");if(b)b.textContent=emStatus();if(EM_STATE.err)toast(EM_STATE.err);});
+  setTimeout(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();},1500);
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
@@ -3813,8 +3963,10 @@ function sugScore(c,gids,gts){
   var sc=[],d=c.d,own={};gids.forEach(function(x){own[x]=1;});
   Object.keys(c.cand).forEach(function(jid){
     var vis=0,best=[];
-    gids.forEach(function(pid){var fa=FP[pid];if(!fa)return;c.refs[jid].forEach(function(r){if(own[r.id])return;var fb=FP[r.id];if(!fb)return;
-      var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(fpSim(fa,fb)*w);});});
+    // 2.69: fotoğrafın görüntü tanıma izi varsa o kullanılır, yoksa eski renk izi
+    gids.forEach(function(pid){var useEm=!!EM[pid],fa=FP[pid];if(!useEm&&!fa)return;c.refs[jid].forEach(function(r){if(own[r.id])return;
+      var s=useEm?emSim(pid,r.id):(FP[r.id]?fpSim(fa,FP[r.id]):null);if(s===null)return;
+      var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(s*w);});});
     if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
     var near=0;
     c.sameDay.forEach(function(x){if(x.j!==jid||!gts||own[x.id])return;var m=Math.abs(x.ts-gts)/60000;
@@ -3824,7 +3976,8 @@ function sugScore(c,gids,gts){
   // görüntü: işlerin ortancasından ne kadar yukarıdaysa o kadar puan
   var vs=sc.filter(function(x){return x.vis>0;}).map(function(x){return x.vis;}).sort(function(a,b){return a-b;});
   var med=vs.length?vs[Math.floor(vs.length/2)]:0,top=vs.length?vs[vs.length-1]:0,span=Math.max(0.05,top-med);
-  sc.forEach(function(x){x.score=(x.vis>med?0.5*(x.vis-med)/span:0)+x.near+x.bonus;});
+  var vw=gids.some(function(id){return EM[id];})?0.75:0.5;
+  sc.forEach(function(x){x.score=(x.vis>med?vw*(x.vis-med)/span:0)+x.near+x.bonus;});
   sc.sort(function(a,b){return b.score-a.score;});
   return sc;
 }
@@ -3837,7 +3990,7 @@ function poolSuggestions(sid,d,onProgress){
   var ids=[];pool.forEach(function(p){ids.push(p.id);});
   Object.keys(c.refs).forEach(function(jid){c.refs[jid].forEach(function(p){ids.push(p.id);});});
   var done=0;
-  return fpLoadAll().then(function(){ids=ids.filter(function(id){return !FP[id];});}).then(function(){return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id).then(function(){done++;if(onProgress&&!(done%25))onProgress(done,ids.length);});});},Promise.resolve());}).then(function(){
+  return Promise.all([fpLoadAll(),emLoadAll().catch(function(){})]).then(function(){ids=ids.filter(function(id){return !FP[id];});}).then(function(){return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id).then(function(){done++;if(onProgress&&!(done%25))onProgress(done,ids.length);});});},Promise.resolve());}).then(function(){
     // seri: kısa aralık ve benzerlik; iz yoksa yalnız 60 saniye
     var groups=[];
     pool.forEach(function(p,i){
@@ -3855,7 +4008,10 @@ function poolSuggestions(sid,d,onProgress){
 function suggestForIds(ids){
   var first=get("p:"+ids[0]);if(!first)return Promise.resolve([]);
   var c=sugCtx(first.s,first.d),ts=first.ts||0;
-  return fpLoadAll().then(function(){return ids.slice(0,12).reduce(function(pr,id){return pr.then(function(){return FP[id]?null:fpOf(id);});},Promise.resolve());})
+  return Promise.all([fpLoadAll(),emLoadAll()]).then(function(){
+      // seçilen ilk üç fotoğrafın görüntü izi yoksa şimdi çıkarılır; model yoksa beklemeden eski ize düşülür
+      return Promise.race([Promise.all(ids.slice(0,3).map(function(id){return EM[id]?null:emOf(id);})),new Promise(function(r){setTimeout(r,6000);})]).catch(function(){});
+    }).then(function(){return ids.slice(0,12).reduce(function(pr,id){return pr.then(function(){return FP[id]?null:fpOf(id);});},Promise.resolve());})
     .then(function(){return sugScore(c,ids.slice(0,12),ts).filter(function(x){return x.score>0.06;}).slice(0,4);});
 }
 /* ---------- Önerilerle dağıtma sayfası: #/dagit/<gemi>/<gün> ---------- */
