@@ -346,7 +346,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.69";
+var APP_VER="2.70";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2081,6 +2081,39 @@ function emIndexAll(onTick){
   }).catch(function(e){EM_STATE.busy=false;EM_STATE.err=e.message||String(e);});
 }
 
+/* 2.70: görüntü izleri Drive'da "GemiTakip v2/izler" klasöründe paketler halinde durur.
+   Her cihaz yalnız yeni hesapladığı izleri yükler, yalnız henüz almadığı paketleri indirir.
+   Telefonun deposu silinirse izler Drive'dan geri gelir; telefonla bilgisayar aynı izleri kullanır. */
+var EMS_T=0;
+function emB64(q){var b=new Uint8Array(q.buffer,q.byteOffset,q.length),s="";for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s);}
+function emUnB64(s){var bin=atob(s),q=new Int8Array(bin.length);for(var i=0;i<bin.length;i++){var v=bin.charCodeAt(i);q[i]=v>127?v-256:v;}return q;}
+function emDir(c){if(c.izler)return Promise.resolve(c.izler);return findFolder("izler",c.root).then(function(id){drvSave({izler:id});return id;});}
+function emSync(c,force){
+  if(!force&&Date.now()-EMS_T<30*60000)return Promise.resolve();
+  EMS_T=Date.now();
+  // yüklenenler localStorage'da: depo silinip izler yeniden hesaplanırsa tekrar yüklenmez.
+  // alınan paketler fotoğraf deposunda: depo silinirse paketler yeniden indirilir.
+  var up={};try{up=JSON.parse(localStorage.getItem("ikg_em_up")||"{}");}catch(e){}
+  function saveUp(){try{localStorage.setItem("ikg_em_up",JSON.stringify(up));}catch(e){}}
+  var got={},dir;
+  return Promise.all([emLoadAll(),idbGet("kv","em:got").then(function(g){got=g||{};}),emDir(c).then(function(d){dir=d;})]).then(function(){
+    var mine=Object.keys(EM).filter(function(id){return !up[id];});
+    if(mine.length<(force?1:20))return;
+    var body={v:1,m:"mnv2-050",e:{}};mine.forEach(function(id){body.e[id]=emB64(EM[id]);});
+    var name="iz-"+devId()+"-"+Date.now()+".json";
+    return multipart({name:name,parents:[dir]},new Blob([JSON.stringify(body)],{type:"application/json"})).then(function(){
+      mine.forEach(function(id){up[id]=1;});saveUp();got[name]=1;tlog({ev:"iz-yukle",n:mine.length});
+    });
+  }).then(function(){return listAll("'"+dir+"' in parents and trashed=false","id,name,size");}).then(function(files){
+    var todo=files.filter(function(f){return /^iz-/.test(f.name)&&!got[f.name];}),n=0;
+    return todo.reduce(function(pr,f){return pr.then(function(){return dfetch(API+"/files/"+encodeURIComponent(f.id)+"?alt=media").then(function(j){
+      var e=j&&j.e||{};
+      Object.keys(e).forEach(function(id){up[id]=1;if(EM[id])return;var q=emUnB64(e[id]);if(q.length!==1280)return;EM[id]=q;EM_N[id]=emNorm(q);idbPut("kv","em:"+id,q).catch(function(){});n++;});
+      got[f.name]=1;
+    });});},Promise.resolve()).then(function(){saveUp();if(todo.length)tlog({ev:"iz-al",paket:todo.length,n:n});});
+  }).then(function(){return idbPut("kv","em:got",got);}).catch(function(e){tlog({ev:"iz-hata",m:String(e&&e.message||e).slice(0,80)});});
+}
+
 /* ============================ İnternet sayacı ============================ */
 var NET=lsGet(K_NET,null)||{down:0,up:0,since:Date.now(),days:{},months:{}},NET_T=null;
 function netCount(dir,bytes){
@@ -2296,7 +2329,7 @@ function sync(manual){
     return syncData(c).then(function(){
       if(DRV.pulled){DRV.pulled=false;toast("Diğer cihazdaki değişiklikler alındı");rerenderSafe();}
       return processTrash(c);
-    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);}).then(checkXlsx);
+    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);}).then(checkXlsx).then(function(){return emSync(c);});
   }).then(function(){DRV.last=Date.now();DRV.busy=false;drvStatus();if(DRV.again){DRV.again=false;syncSoon();}return true;},
   function(e){DRV.busy=false;DRV.err=String(e&&e.message||e);
     if(e&&e.status===404)drvSave({root:null,photos:null,seen:{}});
@@ -3635,7 +3668,9 @@ function emStatus(){
   return n+" fotoğraf tanındı";
 }
 ACT.emscan=function(el){el.disabled=true;el.textContent="Tanınıyor…";EM_STATE.err="";
-  emIndexAll(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();}).then(function(){el.disabled=false;el.textContent="Fotoğrafları şimdi tanı";var b=document.getElementById("em-st");if(b)b.textContent=emStatus();if(EM_STATE.err)toast(EM_STATE.err);});
+  emIndexAll(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();}).then(function(){
+    if(drvCfg().enabled&&tokenOk())return folders().then(function(c){return emSync(c,true);});
+  }).then(function(){el.disabled=false;el.textContent="Fotoğrafları şimdi tanı";var b=document.getElementById("em-st");if(b)b.textContent=emStatus();if(EM_STATE.err)toast(EM_STATE.err);});
   setTimeout(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();},1500);
 };
 
