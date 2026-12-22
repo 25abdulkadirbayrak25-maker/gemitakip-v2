@@ -360,7 +360,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.75";
+var APP_VER="2.76";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1406,7 +1406,7 @@ function itemStageSentences(it,d,withLoc,mainKind){
     ovs.forEach(function(o){if(o[0]===pair[0]){out.push(ovSentence(o[1],pair[1]));locUsed=true;}});
     if(!names.length)return;
     if(mainKind===pair[1]&&names.length>=total)return;
-    var chunks=stageChunks(names);
+    var chunks=stageChunks(names),prev=null;
     chunks.forEach(function(c){var grp=c[0],gi=c[1],one=c[2];
       if(!grp.length)return;
       var text;
@@ -1420,7 +1420,13 @@ function itemStageSentences(it,d,withLoc,mainKind){
       locUsed=true;
       // tek eylemde toplanan adlar tek iş sayılır: "valve rocker and cylinder head dismounting has been completed"
       var plural=one?ph.plural:(ph.plural||grp.length>1);
-      if(ph.text)out.push(ph.text+" "+enPhraseFor(pair[1],plural,gi===1||ph.test)+".");
+      if(!ph.text)return;
+      // 2.75: aynı durumdaki ikinci grup ayrı cümle olmaz: "Blasting, repair, painting, pad eye and pin renewing have been completed."
+      var tst=gi===1||ph.test,loose=!/ (for|on) the /.test(ph.text);
+      if(prev&&loose&&prev.loose&&prev.tst===tst){
+        var body=prev.body.replace(/ and (?!.* and )/,", ")+", "+(/^[A-Z](?![A-Z0-9])/.test(ph.text)?ph.text.charAt(0).toLowerCase()+ph.text.slice(1):ph.text);
+        out[prev.i]=body+" "+enPhraseFor(pair[1],true,tst)+".";prev.body=body;return;}
+      out.push(ph.text+" "+enPhraseFor(pair[1],plural,tst)+".");prev={i:out.length-1,body:ph.text,loose:loose,tst:tst};
     });
   });
   return out;
@@ -1441,9 +1447,11 @@ function autoLine(j,d){
   if(kind==="completed"&&act.length){
     // 2.61: önce aşamalar, sonra iş: "Oil filling and test run have been completed and the STB Reduction Gear maintenance has been completed."
     var ms=itemMainSentence(it,kind),ss=itemStageSentences(it,d,false,kind);
-    if(ss.length===1&&/ (has|have) been completed\.$/.test(ss[0])&&ms&&/ been completed\.$/.test(ms)){
+    var comp=ss.filter(function(x){return / (has|have) been completed\.$/.test(x);});
+    if(comp.length===1&&ms&&/ been completed\.$/.test(ms)){
       // 2.74: "Painting has been completed and the … renewing has been completed" yerine tek tamamlanma
-      var sp=ss[0].replace(/ (has|have) been completed\.$/,"");add(ms.replace(/\.$/,"")+", including "+(/^[A-Z][a-z]/.test(sp)?sp.charAt(0).toLowerCase()+sp.slice(1):sp)+".");}
+      var sp=comp[0].replace(/ (has|have) been completed\.$/,"");add(ms.replace(/\.$/,"")+", including "+(/^[A-Z](?![A-Z0-9])/.test(sp)?sp.charAt(0).toLowerCase()+sp.slice(1):sp)+".");
+      ss.forEach(function(x){if(x!==comp[0])add(x);});}
     else if(ss.length===1&&/been completed\.$/.test(ss[0])&&ms)add(ss[0].replace(/\.$/,"")+" and the "+ms);
     else{add(ms);ss.forEach(add);}
   }else if(kind==="completed"||kind==="waiting"||!act.length){
@@ -1459,10 +1467,12 @@ function autoLine(j,d){
   return enFix(parts.join(" "));
 }
 /* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
-var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
+var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
 function enTypo(t){return String(t||"").replace(/[A-Za-z]+/g,function(w){var f=EN_TYPO[w.toLowerCase()];if(!f)return w;return w.charAt(0)===w.charAt(0).toUpperCase()?f.charAt(0).toUpperCase()+f.slice(1):f;});}
 function enFix(t){
   t=enTypo(t);
+  // 2.75: kazan için doğru terim "light-up"
+  t=t.replace(/\b(F)ire up\b/g,"Light-up").replace(/\bfire up\b/g,"light-up").replace(/\balarms test\b/gi,function(m){return m.charAt(0)+"larm test";});
   return t.replace(/No:\s?(\d+(?:,\s?\d+)*(?:,?\s(?:and|&)\s\d+)?)/g,function(m,list){
     var n=list.split(/,\s?|\s(?:and|&)\s/).map(Number);if(n.length<3)return m;
     for(var i=1;i<n.length;i++)if(n[i]!==n[i-1]+1)return m;
