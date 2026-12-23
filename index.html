@@ -364,7 +364,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.77";
+var APP_VER="2.78";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1428,9 +1428,12 @@ function itemStageSentences(it,d,withLoc,mainKind){
       // 2.75: aynı durumdaki ikinci grup ayrı cümle olmaz: "Blasting, repair, painting, pad eye and pin renewing have been completed."
       var tst=gi===1||ph.test,loose=!/ (for|on) the /.test(ph.text);
       if(prev&&loose&&prev.loose&&prev.tst===tst){
-        var body=prev.body.replace(/ and (?!.* and )/,", ")+", "+(/^[A-Z](?![A-Z0-9])/.test(ph.text)?ph.text.charAt(0).toLowerCase()+ph.text.slice(1):ph.text);
-        out[prev.i]=body+" "+enPhraseFor(pair[1],true,tst)+".";prev.body=body;return;}
-      out.push(ph.text+" "+enPhraseFor(pair[1],plural,tst)+".");prev={i:out.length-1,body:ph.text,loose:loose,tst:tst};
+        // 2.78: parçalar listede tutulur; sonuncunun önüne "and" gelir: "dismantling, connecting rod, big end bearing dismounting and cylinder liner renewing"
+        prev.parts.push(/^[A-Z](?![A-Z0-9])/.test(ph.text)?ph.text.charAt(0).toLowerCase()+ph.text.slice(1):ph.text);
+        var pp=prev.parts,lastP=pp[pp.length-1],head=pp.slice(0,-1).map(function(x){return x.replace(/ and (?!.* and )/,", ");});
+        var body=head.join(", ")+(/ and /.test(lastP)?", ":" and ")+lastP;
+        out[prev.i]=body+" "+enPhraseFor(pair[1],true,tst)+".";return;}
+      out.push(ph.text+" "+enPhraseFor(pair[1],plural,tst)+".");prev={i:out.length-1,parts:[ph.text],loose:loose,tst:tst};
     });
   });
   return out;
@@ -1471,7 +1474,7 @@ function autoLine(j,d){
   return enFix(parts.join(" "));
 }
 /* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
-var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
+var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",raild:"rail",railes:"rails",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
 function enTypo(t){return String(t||"").replace(/[A-Za-z]+/g,function(w){var f=EN_TYPO[w.toLowerCase()];if(!f)return w;return w.charAt(0)===w.charAt(0).toUpperCase()?f.charAt(0).toUpperCase()+f.slice(1):f;});}
 function enFix(t){
   t=enTypo(t);
