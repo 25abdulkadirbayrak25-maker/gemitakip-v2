@@ -354,13 +354,17 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 /* 2.74 */
 .cardsen{display:block;margin:10px 0 4px;font-size:14px;color:var(--t2)}
 .cardsen textarea{margin-top:4px;font-size:15px}
+
+/* 2.76 */
+.jumpbtns{position:fixed;left:8px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:24;display:flex;flex-direction:column;gap:8px}
+.jumpbtns button{width:42px;height:42px;opacity:.92;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.94);color:var(--navy);font-size:18px;box-shadow:0 3px 10px rgba(11,31,51,.18)}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.76";
+var APP_VER="2.77";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2809,7 +2813,7 @@ function dayPage(d){
         '<label>Yarın için ek maddeler (İngilizce, her satır bir madde)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="planExtra" data-s="'+s+'" data-d="'+d+'">'+esc(note.planExtra||"")+'</textarea></label>'+
         '<label>Raporun sonuna eklenecek notlar (İngilizce)<textarea rows="3" lang="en" data-mic data-c="daynote" data-f="notes" data-s="'+s+'" data-d="'+d+'">'+esc(note.notes||"")+'</textarea></label></details></section>';
   });
-  body+='<a class="btn primary wide" href="#/report/'+d+'">'+ic("doc")+' Word raporu hazırla</a>';
+  body+='<a class="btn primary wide" href="#/report/'+d+'">'+ic("doc")+' Word raporu hazırla</a>'+JUMP;
   return shell(body,"cal",backHead("#/cal","Günlük işler",fmtShort(d)));
 }
 ACT.pooladd=function(el){var d=el.dataset.d;
@@ -3237,7 +3241,7 @@ function listPage(sid){
   var a=activeShips();sid=a.indexOf(sid)>=0?sid:(a.indexOf(UI.ship)>=0?UI.ship:a[0]);VIEW.listSid=sid;VIEW.pickDay="";
   var f=[["all","Tümü"],["soon","Sırada"],["devam","Devam"],["bekleme","Bekleyen"],["tamam","Biten"]];
   return shell(seg("listship",sid,false)+'<input class="q" type="search" placeholder="İşlerde ara" data-i="lq" value="'+esc(VIEW.lq)+'"><div class="filters">'+f.map(function(x){return '<button class="'+(VIEW.lf===x[0]?"on":"")+'" data-a="lf" data-v="'+x[0]+'">'+x[1]+'</button>';}).join("")+'</div>'+
-    '<a class="btn wide" href="#/new/'+sid+'/-">'+ic("plus")+' Listeye yeni iş</a><div id="lrows">'+listRows(sid)+'</div>',"list");
+    '<a class="btn wide" href="#/new/'+sid+'/-">'+ic("plus")+' Listeye yeni iş</a><div id="lrows">'+listRows(sid)+'</div>'+JUMP,"list");
 }
 function pickPage(sid,d){
   VIEW.listSid=sid;VIEW.pickDay=d;
@@ -3880,7 +3884,7 @@ function refreshSearch(){
 
 /* ---------- Gün içinde arama ---------- */
 function dayList(s,d){
-  var jobs=dayJobs(s,d),q=fold(VIEW.dq||"");
+  var jobs=flagFirst(dayJobs(s,d)),q=fold(VIEW.dq||"");
   // 2.24: ara verilen işler en alta, kendi başlığıyla
   var paused=jobs.filter(function(j){return idleNow(j,d);});
   if(paused.length&&!q){
@@ -4171,11 +4175,11 @@ ACT.kindmenu=function(el){
   if(cur!=="paused"&&cur!=="completed")opt.push(['idle','Paused','Ara verildi: bugünün ve yarının raporuna cümle yazılmaz; yeni aşama işaretleyince kendiliğinden döner']);
   if(cur!=="completed")opt.push(['done','Completed','Bütün aşamaları tamamla']);
   // 2.71: rapordan önce hatırlatma işareti, durumdan bağımsız
-  var fl=flagOf(j.id);opt.push(['flag','❗',fl?'Hatırlatmayı düzenle ya da kaldır'+(fl.n?': '+esc(fl.n):''):'Rapordan önce bana bu işi hatırlat']);
+  var fl=flagOf(j.id);opt.push(['flag','❗',fl?'Hatırlatmayı düzenle ya da kaldır'+(fl.n?': '+esc(fl.n):''):'Rapordan önce bana bu işi hatırlat. Hemen işaretlenir, işler listesinde en üste çıkar']);
   modal('<h3>Durumu değiştir</h3><p class="hint">'+esc(j.loc)+' · '+esc(jobTitle(j))+'</p>'+opt.map(function(o){return '<button class="btn wide kindopt" data-m="'+o[0]+'"><b lang="en">'+o[1]+'</b> <small>'+o[2]+'</small></button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){
     if(!v)return;touchJobDay(j.id,d);
     if(v==="why"){askWaitWhy(j,d,idle);return;}
-    if(v==="flag"){askFlag(j);return;}
+    if(v==="flag"){if(flagOf(j.id))askFlag(j);else{put("fl:"+j.id,{v:true,n:""});saveNow();render(true);toast("❗ İşaretlendi · not eklemek için ❗ satırına dokun");}return;}
     if(v==="go"&&cur==="completed")v="undo";
     if(v==="cont"||v==="uncont"){
       setDayEntry(j.id,d,{cont:v==="cont"});
@@ -4370,7 +4374,7 @@ function waitLine(j,d){
 ACT.waitwhy=function(el){var j=job(el.dataset.j);if(j)askWaitWhy(j,el.dataset.d,idleSince(j,el.dataset.d));};
 /* 2.71: ❗ hatırlatma işareti: yalnız uygulamada görünür, rapora girmez; rapor hazırlanırken hatırlatılır */
 function flagOf(jid){var r=get("fl:"+jid);return r&&r.v?r:null;}
-function flagLine(j){var f=flagOf(j.id);return f?'<button class="flagline" data-a="flagedit" data-j="'+j.id+'">❗ '+(f.n?esc(f.n):'Hatırlatma')+'</button>':"";}
+function flagLine(j){var f=flagOf(j.id);return f?'<button class="flagline" data-a="flagedit" data-j="'+j.id+'">❗ '+(f.n?esc(f.n):'Hatırlatma · not eklemek için dokun')+'</button>':"";}
 ACT.flagedit=function(el){var j=job(el.dataset.j);if(j)askFlag(j);};
 function askFlag(j){
   var f=flagOf(j.id);
@@ -4379,6 +4383,8 @@ function askFlag(j){
     if(v==="ok"){put("fl:"+j.id,{v:true,n:String(vals&&vals.n||"").trim()});saveNow();render(true);toast("❗ İşaretlendi");}
     else if(v==="off"){put("fl:"+j.id,{v:false});saveNow();render(true);toast("Hatırlatma kaldırıldı");}
   });
+  // 2.76: not kutusu açılır açılmaz yazılabilir
+  setTimeout(function(){var i=document.querySelector('#modal [data-ph="n"]');if(i){i.focus();try{i.setSelectionRange(i.value.length,i.value.length);}catch(e){}}},60);
 }
 // Rapordan önce: o günün raporundaki işaretli işler gösterilir
 function flagGate(sids,d,go){
@@ -4396,6 +4402,19 @@ function cardSentence(j,d){
   return '<label class="cardsen">Rapor cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">otomatiğe dön</button>':"")+
     '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>';
 }
+
+/* 2.76: ❗ işaretli işler günün listesinde en üstte; sıra kendi içinde korunur */
+function flagFirst(list){return list.filter(function(j){return flagOf(j.id);}).concat(list.filter(function(j){return !flagOf(j.id);}));}
+/* 2.76: işler sayfasında en üste ve en alta çıkma düğmeleri */
+var JUMP='<div class="jumpbtns"><button data-a="jtop" aria-label="En üste">▲</button><button data-a="jbot" aria-label="İşlerin sonuna">▼</button></div>';
+ACT.jtop=function(){window.scrollTo(0,0);};
+ACT.jbot=function(){
+  // günün sayfasında işlerin sonuna gidilir; iki gemi varsa sıradaki geminin işlerinin sonuna
+  var lists=Array.prototype.slice.call(document.querySelectorAll("[data-daylist]")),vh=window.innerHeight,tgt=null;
+  for(var i=0;i<lists.length;i++){var r=lists[i].getBoundingClientRect();if(r.bottom>vh-20){tgt=window.scrollY+r.bottom-vh+90;break;}}
+  if(tgt==null)tgt=document.documentElement.scrollHeight;
+  window.scrollTo(0,Math.max(0,tgt));
+};
 
 /* ============================ Sürükle bırak: başlık ve koşul ============================
    İş kaydında: q=[{id,q,o:[cevaplar]}], aşamada g (başlık), when={q,v}, after=[aşama id].
