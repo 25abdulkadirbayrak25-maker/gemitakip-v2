@@ -362,13 +362,27 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 /* 2.79 seri atama */
 .burstg{margin:8px 0 12px}
 .burstg .ph{cursor:pointer}
+
+/* 2.82 */
+.sheet .mvhead .mvx,.mvview .mvx{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid #e2e8f0;background:#fff;font-size:18px;color:var(--navy)}
+.sheet .mvhead h3{padding-right:48px}
+.mvstrip{display:flex;gap:6px;margin:0 0 8px;align-items:center}
+.mvstrip .mvth{width:56px;height:56px;border-radius:8px;border:1px solid #e2e8f0;background:#e2e8f0 center/cover no-repeat;padding:0}
+.mvmore{font-size:13px;color:var(--t2)}
+.mvview{position:fixed;inset:0;z-index:200;background:rgba(5,15,25,.94);display:flex;align-items:center;justify-content:center}
+.mvview img{max-width:100%;max-height:100%;object-fit:contain}
+.mvview .mvx{z-index:2}
+.dgrp{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:0 0 8px}
+.dgrp .seg{display:flex;gap:6px;margin-top:8px}
+.dgrp .seg button{flex:1;padding:9px 4px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;font-size:14px}
+.dgrp .seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.81";
+var APP_VER="2.82";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2845,7 +2859,8 @@ function fileButtons(s,jid,d){
   var a=' data-c="addph" data-s="'+s+'" data-j="'+jid+'" data-d="'+d+'"';
   // 2.22: ikinci düğme sistemin dosya seçicisini açar: Galeri ya da Dosyalar uygulamasıyla 100 sınırı olmadan, kaydırarak seçilir
   // 2.25: tek düğme; sistemin seçicisi açılır, oradan Galeri seçilince 100 sınırı olmadan kaydırarak seçilir
-  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>';
+  var all=jid?"":'<label class="btn">'+ic("img")+' Günün tümü<input type="file" accept="image/*,application/octet-stream" multiple hidden data-c="adddayph" data-s="'+s+'" data-d="'+d+'"></label>';
+  return '<label class="btn">'+ic("img")+' Galeriden ekle<input type="file" accept="image/*,application/octet-stream" multiple hidden'+a+'></label>'+all;
 }
 // 2.51: işin öteki günlerdeki fotoğrafları gün gün; en yakın önceki gün açık
 function otherDaysPhotos(other,d){
@@ -2957,23 +2972,34 @@ ACT.movesel=function(el){
   // 2.54: arama, son kullanılan işler en üstte
   var recent=(UI.recentJobs||[]).map(function(id){return job(id);}).filter(function(j){return j&&j.s===first.s;}).slice(0,5);
   function b(j){return '<button class="btn wide left mvjob" data-m="'+j.id+'" data-q="'+esc(fold(j.loc+" "+j.title+" "+(j.bolum||"")))+'"><b>'+esc(j.loc)+'</b>&nbsp;'+esc(j.title)+'</button>';}
-  modal('<div class="mvhead"><h3>'+ids.length+' fotoğraf hangi işe?</h3><input id="mv-q" type="search" placeholder="İş ara: örn. det c s, shaft, PME" autocomplete="off"></div>'+
+  // 2.82: başlıkta seçilen fotoğraflar küçük görünür; dokununca büyür, kapatınca liste aynı yerde kalır. Vazgeç sağ üstte ✕
+  var strip='<div class="mvstrip">'+ids.slice(0,6).map(function(id){return '<button type="button" class="mvth" data-mvv="'+id+'" style="'+rotStyle(id)+'" data-th="'+id+'" aria-label="Büyüt"></button>';}).join("")+(ids.length>6?'<span class="mvmore">+'+(ids.length-6)+'</span>':"")+'</div>';
+  modal('<div class="mvhead"><button type="button" class="mvx" data-m="" aria-label="Kapat">✕</button><h3>'+ids.length+' fotoğraf hangi işe?</h3>'+strip+'<input id="mv-q" type="search" placeholder="İş ara: örn. det c s, shaft, PME" autocomplete="off"></div>'+
     '<div id="mv-list"><p class="lbl mvsec">Öneriler</p><div class="pick mvsec" id="mv-sug"><p class="hint">Hesaplanıyor…</p></div>'+(recent.length?'<p class="lbl mvsec">Son kullanılanlar</p><div class="pick">'+recent.map(b).join("")+'</div>':"")+
     '<p class="lbl mvsec">Bugünün işleri</p><div class="pick">'+jobs.map(b).join("")+'</div>'+
     (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<p class="lbl mvsec mvrest">Listedeki diğer işler ('+rest.length+')</p><div class="pick mvrest">'+rest.map(b).join("")+'</div></div>'+
     '<button class="btn wide" data-m="_pool">Günün havuzuna</button>'+
     // 2.53: yanlış gemiye eklenmiş fotoğraflar öteki geminin havuzuna taşınabilir
-    activeShips().filter(function(x){return x!==first.s;}).map(function(x){return '<button class="btn wide" data-m="_ship:'+x+'">'+esc(ship(x).name)+' havuzuna</button>';}).join("")+
-    '<button class="btn wide" data-m="">Vazgeç</button>',function(v){
+    activeShips().filter(function(x){return x!==first.s;}).map(function(x){return '<button class="btn wide" data-m="_ship:'+x+'">'+esc(ship(x).name)+' havuzuna</button>';}).join(""),function(v){
     if(!v)return;
     if(v.indexOf("_ship:")===0){var to=v.slice(6);ids.forEach(function(id){patch("p:"+id,{j:"",s:to});delete VIEW.sel[id];});saveNow();render(true);toast(ids.length+" fotoğraf "+ship(to).name+" havuzuna taşındı");return;}
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
-    if(v!=="_pool"){setDayEntry(v,first.d,{on:true});var r=(UI.recentJobs||[]).filter(function(x){return x!==v;});r.unshift(v);uiSet({recentJobs:r.slice(0,8)});var jj=job(v);toast(ids.length+" fotoğraf → "+(jj?jj.loc:""));}
+    if(v!=="_pool"){setDayEntry(v,first.d,{on:true});markStarted(v,first.d);   // 2.82: fotoğraf atılan iş o güne Started olarak girer
+var r=(UI.recentJobs||[]).filter(function(x){return x!==v;});r.unshift(v);uiSet({recentJobs:r.slice(0,8)});var jj=job(v);toast(ids.length+" fotoğraf → "+(jj?jj.loc:""));}
     saveNow();render(true);
     // 2.81: seri atama penceresi kaldırıldı; kafa karıştırıyordu
   });
   // rest listesi aramadan önce kapalı görünür, arayınca hepsinde aranır
   var M=$("#modal"),q=$("#mv-q");
+  paintThumbs();
+  M.addEventListener("click",function(e){
+    var t=e.target.closest("[data-mvv]");
+    if(t){e.stopPropagation();var id=t.getAttribute("data-mvv"),o=document.createElement("div");o.className="mvview";
+      o.innerHTML='<button type="button" class="mvx" aria-label="Kapat">✕</button><img alt="" style="'+rotStyle(id)+'">';
+      document.body.appendChild(o);var im=o.querySelector("img");
+      idbGet("full",id).then(function(u){if(u)im.src=u;else idbGet("thumb",id).then(function(th){if(th)im.src=th;});});
+      o.addEventListener("click",function(){o.remove();});return;}
+  },true);
   // 2.66: öneriler listenin başında
   suggestForIds(ids).then(function(sg){var box=$("#mv-sug");if(!box)return;
     box.innerHTML=sg.length?sg.map(function(x){return b(x.j).replace('class="btn wide left mvjob"','class="btn wide left mvjob mvsug"');}).join(""):'<p class="hint">Öneri yok.</p>';
@@ -3742,6 +3768,45 @@ ACT.emscan=function(el){el.disabled=true;el.textContent="Tanınıyor…";EM_STAT
     if(drvCfg().enabled&&tokenOk())return folders().then(function(c){return emSync(c,true);});
   }).then(function(){el.disabled=false;el.textContent="Fotoğrafları şimdi tanı";var b=document.getElementById("em-st");if(b)b.textContent=emStatus();if(EM_STATE.err)toast(EM_STATE.err);});
   setTimeout(function(){var b=document.getElementById("em-st");if(b)b.textContent=emStatus();},1500);
+};
+
+/* 2.82: bugün çekilenlerin hepsi. Galeride günün tarih başlığındaki yuvarlağa dokunup hepsini seç; uygulama yalnız o gün
+   çekilenleri alır, önceden eklenmişleri atlar. İki gemi varsa saat gruplarına göre hangi gemiye gideceği sorulur. */
+CHG.adddayph=function(el){
+  var files=el.files;if(!files||!files.length)return;
+  var arr=Array.prototype.slice.call(files),d=el.dataset.d,s0=el.dataset.s;el.value="";
+  toast("Fotoğraflar kontrol ediliyor…");
+  function day(f){var t=nameTs(f.name)||f.lastModified||0;if(!t)return "";var x=new Date(t);return x.getFullYear()+"-"+("0"+(x.getMonth()+1)).slice(-2)+"-"+("0"+x.getDate()).slice(-2);}
+  function tsOf(f){return nameTs(f.name)||f.lastModified||0;}
+  var img=arr.filter(function(f){return !(f.type&&!/^image\//.test(f.type)&&!/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));});
+  var today=img.filter(function(f){return day(f)===d;}),other=img.length-today.length;
+  findDupes(today).then(function(dup){return dup;},function(){return [];}).then(function(dup){
+    var isDup={};dup.forEach(function(x){isDup[x.f.name+"|"+x.f.size]=1;});
+    var fresh=today.filter(function(f){return !isDup[f.name+"|"+f.size];}).sort(function(a,b){return tsOf(a)-tsOf(b);});
+    var head='<p class="hint">Seçilen '+arr.length+' dosya · '+fmtShort(d)+' günü çekilen '+today.length+(dup.length?' · '+dup.length+' tanesi zaten ekli, atlanır':'')+(other?' · '+other+' tanesi başka günün, alınmaz':'')+'</p>';
+    if(!fresh.length){modal('<h3>Eklenecek yeni fotoğraf yok</h3>'+head+'<button class="btn primary wide" data-m="">Tamam</button>',function(){});return;}
+    // saat grupları: 20 dakikadan uzun ara yeni grup
+    var groups=[];fresh.forEach(function(f){var g=groups[groups.length-1],t=tsOf(f);if(g&&t-g.last<=20*60000){g.f.push(f);g.last=t;}else groups.push({f:[f],first:t,last:t,s:s0});});
+    var ships=shownShips();
+    function hm(t){var x=new Date(t);return ("0"+x.getHours()).slice(-2)+":"+("0"+x.getMinutes()).slice(-2);}
+    function rows(){return groups.map(function(g,i){return '<div class="dgrp"><div><b>'+hm(g.first)+(g.last-g.first>60000?' – '+hm(g.last):'')+'</b> · '+g.f.length+' foto</div>'+
+      (ships.length>1?'<div class="seg">'+ships.map(function(x){return '<button type="button" class="'+(g.s===x?"on":"")+'" data-gi="'+i+'" data-gs="'+x+'">'+esc(ship(x).name.replace(/ Seaways$/i,""))+'</button>';}).join("")+'<button type="button" class="'+(g.s===""?"on":"")+'" data-gi="'+i+'" data-gs="">Alma</button></div>':"")+'</div>';}).join("");}
+    function cnt(){return groups.reduce(function(a,g){return a+(g.s?g.f.length:0);},0);}
+    modal('<h3>'+fresh.length+' yeni fotoğraf</h3>'+head+(ships.length>1?'<p class="hint">Hangi saatte hangi gemideydin? Her grubun gemisini seç.</p>':'')+'<div id="dg-rows">'+rows()+'</div>'+
+      '<button class="btn primary wide" data-m="ok" id="dg-ok">Havuza ekle ('+cnt()+')</button><button class="btn wide" data-m="">Vazgeç</button>',function(v){
+      if(v!=="ok")return;
+      var by={};groups.forEach(function(g){if(g.s)(by[g.s]=by[g.s]||[]).push.apply(by[g.s]=by[g.s]||[],g.f);});
+      var keys=Object.keys(by),tot=0,bad=0,k=0;
+      (function nextShip(){
+        if(k>=keys.length){saveNow();render(true);toast(tot+" fotoğraf havuza eklendi"+(bad?" · "+bad+" eklenemedi":""));setTimeout(function(){try{emIndexAll();}catch(e){}},4000);return;}
+        var sid=keys[k++];
+        addPhotoFiles(by[sid],sid,"",d,function(i,n){toast(ship(sid).name+": "+i+" / "+n);}).then(function(r){tot+=r.ok;bad+=r.bad;nextShip();});
+      })();
+    });
+    var M=document.getElementById("modal");if(!M)return;
+    M.addEventListener("click",function(e){var b=e.target.closest("[data-gi]");if(!b)return;groups[+b.dataset.gi].s=b.dataset.gs;
+      document.getElementById("dg-rows").innerHTML=rows();var ok=document.getElementById("dg-ok");if(ok)ok.textContent="Havuza ekle ("+cnt()+")";});
+  });
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
