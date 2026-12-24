@@ -368,7 +368,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.80";
+var APP_VER="2.81";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -2970,7 +2970,7 @@ ACT.movesel=function(el){
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool"){setDayEntry(v,first.d,{on:true});var r=(UI.recentJobs||[]).filter(function(x){return x!==v;});r.unshift(v);uiSet({recentJobs:r.slice(0,8)});var jj=job(v);toast(ids.length+" fotoğraf → "+(jj?jj.loc:""));}
     saveNow();render(true);
-    if(v!=="_pool")setTimeout(function(){offerBurst(ids,v,first.s,first.d);},60);
+    // 2.81: seri atama penceresi kaldırıldı; kafa karıştırıyordu
   });
   // rest listesi aramadan önce kapalı görünür, arayınca hepsinde aranır
   var M=$("#modal"),q=$("#mv-q");
@@ -2979,7 +2979,9 @@ ACT.movesel=function(el){
     box.innerHTML=sg.length?sg.map(function(x){return b(x.j).replace('class="btn wide left mvjob"','class="btn wide left mvjob mvsug"');}).join(""):'<p class="hint">Öneri yok.</p>';
   }).catch(function(){var box=$("#mv-sug");if(box)box.innerHTML='<p class="hint">Öneri hesaplanamadı.</p>';});
   M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=!!jobs.length;});
-  if(jobs.length){var t=document.createElement("button");t.className="btn wide";t.type="button";t.textContent="Listedeki diğer işleri göster ("+rest.length+")";t.onclick=function(){M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=false;});t.remove();};M.querySelector("#mv-list").appendChild(t);}
+  if(jobs.length){var t=document.createElement("button");t.className="btn wide";t.type="button";t.id="mv-more";t.textContent="Listedeki diğer işleri göster ("+rest.length+")";t.onclick=function(){M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=false;});t.remove();var f=M.querySelector(".mvrest");if(f)f.scrollIntoView({block:"start"});};
+    // 2.81: düğme listenin başında, arama kutusunun hemen altında
+    var L=M.querySelector("#mv-list");L.insertBefore(t,L.firstChild);}
   q.addEventListener("input",function(){
     var w=fold(q.value).split(/\s+/).filter(Boolean),seen={},wc=wellQuery(q.value);
     M.querySelectorAll(".mvjob").forEach(function(bt){
@@ -2992,6 +2994,7 @@ ACT.movesel=function(el){
     });
     M.querySelectorAll(".mvsec").forEach(function(x){x.hidden=!!w.length;});
     if(w.length)M.querySelectorAll(".mvrest").forEach(function(x){x.hidden=false;});
+    var mm=M.querySelector("#mv-more");if(mm)mm.hidden=!!w.length;
   });
 };
 function modal(html,cb){
