@@ -376,13 +376,17 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .dgrp .seg{display:flex;gap:6px;margin-top:8px}
 .dgrp .seg button{flex:1;padding:9px 4px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;font-size:14px}
 .dgrp .seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+
+/* 2.85 Claude cümleleri */
+.paperbox textarea.byc{background:#f0fdf4;box-shadow:inset 0 0 0 1px #86efac}
+.ctabbox{margin-bottom:10px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.84";
+var APP_VER="2.85";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1398,16 +1402,16 @@ function jobStagePhrase(loc,title,text){
   if(!loc||norm(text)===norm(title||""))return enActivityPhrase(loc||"",text);
   // 2.74: çok kelimeli aşama adı başlıkta aynen geçiyorsa başlık yazılır: "Scrubber Fwd(Ps) Tower saddle ring top up work", "Top up work for the … top up work" değil
   var nt0=norm(text),nT0=norm(title||"");if(nt0.split(" ").length>=2&&nT0!==nt0&&!/\band\b|&|,/i.test(title||"")&&(" "+nT0+" ").indexOf(" "+nt0+" ")>=0)return enActivityPhrase(loc,enLower(title));
-  var ph=enActivityPhrase("",text);
-  // 2.45: aşamanın eylemi başlıkta da varsa başlığın eylemi tekrar edilmez:
-  // "Clearance measurement for the PS A Bracket", "Rework for the PME camshaft section"
-  var sh=enHeadWord(String(text).split(/\s*,\s*|\s+and\s+/i).pop()).toLowerCase();
-  var parts=enLower(title||"").split(/\s+and\s+|\s*&\s*|\s*,\s*/).filter(Boolean),acts=[],objs=[];
-  parts.forEach(function(p){var w=p.split(/\s+/);while(w.length&&enIsAction(w[w.length-1])){acts.push(w.pop().toLowerCase());}if(w.length)objs.push(w.join(" "));});
-  // 2.65: başlığın nesnesi aşamada zaten geçiyorsa tekrar yazılmaz: "High pressure washing for the Hull", "… for the Hull high pressure" değil
-  var tw=norm(text).split(" ");objs=objs.filter(function(o){return !norm(o).split(" ").every(function(w){return tw.indexOf(w)>=0;});});
-  if(ph.text&&sh&&acts.indexOf(sh)>=0){ph.text+=" for the "+[loc].concat(objs.slice(0,1)).join(" ");return ph;}
-  if(ph.text)ph.text+=forJob(loc,title);return ph;
+  // 2.85: "yer + aşama" iskeleti: "STB Heeling Pump overhaul", "Overhaul for the STB Heeling Pump maintenance" değil.
+  // İş başlığı yalnız aşamada ve yerde geçmeyen bir nesne taşıyorsa eklenir: "Scrubber Aft(Stb) Tower welding for the crack repair"
+  var ph=enActivityPhrase(loc,enLower(text));
+  var GEN={works:1,work:1,steel:1,plate:1,plates:1,pipe:1,pipes:1,unit:1,units:1,belzona:1,application:1,section:1,upgrade:1,"new":1};
+  var parts=enLower(title||"").split(/\s+and\s+|\s+or\s+|\s*&\s*|\s*,\s*/).filter(Boolean),objs=[];
+  parts.forEach(function(p){var w=p.split(/\s+/);while(w.length&&enIsAction(w[w.length-1]))w.pop();w=w.filter(function(x){return !GEN[x.toLowerCase()];});if(w.length)objs.push(w.join(" "));});
+  var tw=(norm(text)+" "+norm(loc)).split(" ");
+  objs=objs.filter(function(o){return !norm(o).split(" ").every(function(x){return tw.indexOf(x)>=0;});});
+  if(ph.text&&objs.length)ph.text+=" for the "+enLower(title);
+  return ph;
 }
 function itemStageSentences(it,d,withLoc,mainKind){
   var groups={tamam:[],devam:[],started:[]};
@@ -1522,8 +1526,8 @@ function autoPlan(j,d){
   if(ph.test&&word!=="ongoing")word="carried out";
   return ph.text+" will be "+word+".";
 }
-function reportLine(j,d){return (dayEntry(j.id,d).rep||"").trim()||autoLine(j,d);}
-function planLine(j,d){if(idleSince(j,d))return "";return (dayEntry(j.id,d).plan||"").trim()||enFix(autoPlan(j,d));}
+function reportLine(j,d){var y=dayEntry(j.id,d);return (y.rep||"").trim()||(y.crep||"").trim()||autoLine(j,d);}
+function planLine(j,d){if(idleSince(j,d))return "";var y=dayEntry(j.id,d);return (y.plan||"").trim()||(y.cplan||"").trim()||enFix(autoPlan(j,d));}
 function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;return !idleNow(j,d);});}
 // ara verilen iş yarınki plana yazılmaz
 function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
@@ -2424,7 +2428,7 @@ function sync(manual){
     return syncData(c).then(function(){
       if(DRV.pulled){DRV.pulled=false;toast("Diğer cihazdaki değişiklikler alındı");rerenderSafe();}
       return processTrash(c);
-    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);}).then(checkXlsx).then(function(){return emSync(c);});
+    }).then(function(){if(drvCfg().autoUp||manual==="photos")return uploadPhotos(c);}).then(checkXlsx).then(function(){return ctabSync();}).then(function(){return emSync(c);});
   }).then(function(){DRV.last=Date.now();DRV.busy=false;drvStatus();if(DRV.again){DRV.again=false;syncSoon();}return true;},
   function(e){DRV.busy=false;DRV.err=String(e&&e.message||e);
     if(e&&e.status===404)drvSave({root:null,photos:null,seen:{}});
@@ -2597,6 +2601,37 @@ function bigUpload(meta,blob){
   });
 }
 function shareAnyone(id){return dfetch(API+"/files/"+id+"/permissions?fields=id",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role:"reader",type:"anyone"})});}
+
+/* 2.85: Claude'un yazdığı rapor cümleleri. Kadir tabloyu bir kez Drive seçicisinden seçer (uygulama yalnız seçtiği dosyayı görebilir).
+   Tablo değişince eşitlemede indirilir (birkaç KB). Sayfa "Cümleler": Gün | Gemi | İş Kimliği | Yer | İş | Rapor cümlesi | Plan cümlesi.
+   Cümle günün kaydına crep / cplan olarak yazılır; Kadir'in elle yazdığı cümle her zaman önce gelir. */
+function ctabSync(force){
+  var t=get("cfg:ctab");if(!t||!t.id)return Promise.resolve(0);
+  return dfetch(API+"/files/"+encodeURIComponent(t.id)+"?fields=md5Checksum,modifiedTime,trashed").then(function(m){
+    var v=m.md5Checksum||m.modifiedTime;if(m.trashed||(!force&&v===lsGet("ikg_ctab_v",null)))return 0;
+    return dfetch(API+"/files/"+encodeURIComponent(t.id)+"/export?mimeType="+encodeURIComponent("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),{},"blob")
+      .then(function(b){return b.arrayBuffer();}).then(readXlsx).then(function(sheets){
+        var n=applyCtab(sheets);lsSet("ikg_ctab_v",v);if(n){saveNow();rerenderSafe();toast(n+" Claude cümlesi alındı");}return n;
+      });
+  }).catch(function(e){tlog({ev:"ctab-hata",m:String(e&&e.message||e)});return 0;});
+}
+function applyCtab(sheets){
+  var sh=sheets.filter(function(s){return /c[uü]mle/i.test(s.name);})[0]||sheets[0];if(!sh)return 0;
+  var h=Array.from(sh.rows[0]||[],function(x){return norm(x);});
+  function col(r,name){var i=h.indexOf(norm(name));return i<0?"":String(r[i]==null?"":r[i]).trim();}
+  var n=0;
+  sh.rows.slice(1).forEach(function(r){
+    var jid=col(r,"İş Kimliği"),d=col(r,"Gün");
+    // tablo günü tarih olarak tutarsa Excel seri sayısı gelir: 46380 → 2026-12-24
+    if(/^\d{5}(\.\d+)?$/.test(d)){var x=new Date(Date.UTC(1899,11,30)+Math.floor(+d)*86400000);d=x.toISOString().slice(0,10);}
+    else if(/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(d)){var q=d.split(".");d=q[2]+"-"+("0"+q[1]).slice(-2)+"-"+("0"+q[0]).slice(-2);}
+    if(!jid||!job(jid)||!/^\d{4}-\d{2}-\d{2}$/.test(d))return;
+    var y=dayEntry(jid,d),rep=col(r,"Rapor cümlesi"),pl=col(r,"Plan cümlesi"),o={};
+    if((y.crep||"")!==rep)o.crep=rep;if((y.cplan||"")!==pl)o.cplan=pl;
+    if(Object.keys(o).length){setDayEntry(jid,d,o);n++;}
+  });
+  return n;
+}
 
 /* ============================ Excel'den iş listesi (kütüphanesiz) ============================ */
 // ZIP merkez dizininden dosyaları okur
@@ -3348,10 +3383,13 @@ function reportSids(){var a=activeShips();return a.indexOf(UI.repShip)>=0?[UI.re
 function reportPage(d){
   var sids=reportSids();
   var body=seg("repship",sids[0],false);
+  // 2.85: Claude'un cümleleri
+  var nC=0;sids.forEach(function(s){reportJobs(s,d).forEach(function(j){var y=dayEntry(j.id,d);if(!(y.rep||"").trim()&&(y.crep||"").trim())nC++;});});
+  if(get("cfg:ctab"))body+='<div class="card pad ctabbox"><p class="hint">'+(nC?nC+' cümle Claude\'un yazdığı, yeşil çizgili kutular. Değiştirirsen senin yazdığın geçerli olur.':'Bu gün için Claude cümlesi yok. Sohbette "raporu yaz" de, sonra buradan al.')+'</p><button class="btn wide" data-a="ctab-now">Claude cümlelerini al</button></div>';
   sids.forEach(function(s){
     var jobs=reportJobs(s,d);
     var done=jobs.filter(function(j){return j._k==="commenced"||j._k==="ongoing"||j._k==="completed";}),plan=jobs.filter(function(j){return inPlan(j,d);}).sort(function(a,b){return (plannedStages(b,d).length>0)-(plannedStages(a,d).length>0);});
-    function box(title,list,f,fn){return '<div class="paperbox"><h4>'+title+'</h4>'+(list.length?list.map(function(j){return '<textarea rows="2" lang="en" data-c="line" data-f="'+f+'" data-j="'+j.id+'" data-d="'+d+'" style="border-left-color:'+KIND[j._k].c+'" aria-label="'+esc(j.loc+" "+j.title)+'">'+esc(fn(j,d))+'</textarea>';}).join(""):'<p class="hint">—</p>')+'</div>';}
+    function box(title,list,f,fn){return '<div class="paperbox"><h4>'+title+'</h4>'+(list.length?list.map(function(j){var y=dayEntry(j.id,d),byc=!(y[f]||"").trim()&&(y["c"+f]||"").trim();return '<textarea rows="2" lang="en" data-c="line" data-f="'+f+'" data-j="'+j.id+'" data-d="'+d+'" class="'+(byc?"byc":"")+'" style="border-left-color:'+KIND[j._k].c+'" aria-label="'+esc(j.loc+" "+j.title)+'">'+esc(fn(j,d))+'</textarea>';}).join(""):'<p class="hint">—</p>')+'</div>';}
     body+='<section class="shipsec" style="--c:'+ship(s).color+'"><h2>'+esc(ship(s).name)+'<small>'+jobs.length+' iş</small></h2>'+
       '<div class="counts">'+KIND_ORDER.map(function(k){return '<span class="pill '+k+'">'+KIND[k].tr+" "+jobs.filter(function(j){return j._k===k;}).length+'</span>';}).join("")+'</div>'+
       box("Work done within the last 24 hours",done,"rep",reportLine)+box("Work planned for the next 24 hours",plan,"plan",planLine)+'</section>';
@@ -3455,6 +3493,8 @@ function setPage(){
       '<div class="row"><button class="btn primary" data-a="drv-connect">'+(c.enabled?"Yeniden bağlan":"Bağlan")+'</button>'+(c.enabled?'<button class="btn" data-a="drv-sync">Şimdi eşitle</button><button class="btn" data-a="drv-off">Bağlantıyı kes</button>':"")+'</div>'+
       '<label>Drive dosya seçici API anahtarı<input data-c="pickerkey" value="'+esc(c.pickerKey||"")+'" autocomplete="off"></label>'+
       '<label class="check"><input type="checkbox" data-c="autoup"'+(c.autoUp?" checked":"")+'> Yeni fotoğraflar kendiliğinden yüklensin</label>'+
+      // 2.85: Claude'un rapor cümlesi tablosu
+      '<div class="kv"><span>Claude cümle tablosu</span><b>'+esc((get("cfg:ctab")||{}).name||"seçilmedi")+'</b></div><div class="row"><button class="btn" data-a="ctab-pick">'+(get("cfg:ctab")?"Tabloyu değiştir":"Tabloyu seç")+'</button>'+(get("cfg:ctab")?'<button class="btn" data-a="ctab-now">Cümleleri şimdi al</button>':'')+'</div>'+
       '<button class="btn wide" data-a="thcheck">Küçük resimleri kontrol et ve onar</button><p class="hint" id="thcheck-out"></p><div class="kv"><span>Görüntü tanıma</span><b id="em-st">'+emStatus()+'</b></div><button class="btn wide" data-a="emscan">Fotoğrafları şimdi tanı</button><button class="btn wide" data-a="taniup">Fotoğraf teşhis kaydını Drive\'a gönder</button><div class="row"><button class="btn" data-a="up-now">Bekleyen fotoğrafları yükle</button><button class="btn warn" id="up-stop" data-a="up-stop" hidden>Yüklemeyi durdur</button></div><div id="dl-box"></div></div>'+
     '<h3 class="sh">İnternet kullanımı</h3><div class="card pad"><div id="net-usage">'+netHTML()+'</div><p class="hint">Programın Drive için harcadığı yaklaşık veri.</p><button class="btn" data-a="net-reset">Sayacı sıfırla</button></div>'+
     '<h3 class="sh">Rapor ve yedek</h3><div class="card pad"><label>Word yazı tipi<input data-c="font" value="'+esc(docxFont())+'"></label>'+
@@ -3820,6 +3860,24 @@ CHG.adddayph=function(el){
       document.getElementById("dg-rows").innerHTML=rows();var ok=document.getElementById("dg-ok");if(ok)ok.textContent="Havuza ekle ("+cnt()+")";});
   });
   }
+};
+
+/* 2.85: Claude cümle tablosu seçimi ve elle alma */
+ACT["ctab-pick"]=function(){
+  if(!online()){toast("İnternet yok");return;}
+  var c=drvCfg();if(!c.clientId){toast("Önce Drive'a bağlanın");return;}
+  if(!c.pickerKey){pickerKeyAsk(function(){ACT["ctab-pick"]();});return;}
+  var tok=tokenOk()?Promise.resolve():loadGis().then(function(){return requestToken(!!c.enabled);});
+  tok.then(loadPicker).then(function(){return pickDriveXlsx(c);}).then(function(id){
+    if(!id)return;
+    return dfetch(API+"/files/"+encodeURIComponent(id)+"?fields=id,name").then(function(m){put("cfg:ctab",{id:m.id,name:m.name});saveNow();lsSet("ikg_ctab_v",null);render(true);return ctabSync(true);});
+  }).catch(function(e){toast(e.message||String(e));});
+};
+ACT["ctab-now"]=function(){
+  if(!online()){toast("İnternet yok");return;}
+  var tok=tokenOk()?Promise.resolve():loadGis().then(function(){return requestToken(true);});
+  toast("Claude cümleleri alınıyor…");
+  tok.then(function(){return ctabSync(true);}).then(function(n){if(!n)toast("Yeni cümle yok");}).catch(function(e){toast(e.message||String(e));});
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
