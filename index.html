@@ -382,7 +382,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.82";
+var APP_VER="2.83";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1471,26 +1471,23 @@ function autoLine(j,d){
   // 2.12: aşama sayısı ne olursa olsun aşamalar yazılır; sıra başladı, devam ediyor, tamamlandı
   var general=GENERAL_TITLE.test((it.title||"").trim())||!(it.title||"").trim();
   if(kind==="completed"&&act.length){
-    // 2.61: önce aşamalar, sonra iş: "Oil filling and test run have been completed and the STB Reduction Gear maintenance has been completed."
-    var ms=itemMainSentence(it,kind),ss=itemStageSentences(it,d,false,kind);
-    var comp=ss.filter(function(x){return / (has|have) been completed\.$/.test(x);});
-    if(comp.length===1&&ms&&/ been completed\.$/.test(ms)){
-      // 2.74: "Painting has been completed and the … renewing has been completed" yerine tek tamamlanma
-      var sp=comp[0].replace(/ (has|have) been completed\.$/,"");add(ms.replace(/\.$/,"")+", including "+(/^[A-Z](?![A-Z0-9])/.test(sp)?sp.charAt(0).toLowerCase()+sp.slice(1):sp)+".");
-      ss.forEach(function(x){if(x!==comp[0])add(x);});}
-    else if(ss.length===1&&/been completed\.$/.test(ss[0])&&ms)add(ss[0].replace(/\.$/,"")+" and the "+ms);
-    else{add(ms);ss.forEach(add);}
+    // 2.83: biten iş tek cümle: "HFO TK 34 cleaning has been completed." Kadir'in elle düzeltmelerinde "including …" ve aşama listeleri hep silinmişti
+    var ms=itemMainSentence(it,kind);
+    if(ms)add(ms);else itemStageSentences(it,d,false,kind).forEach(add);
   }else if(kind==="completed"||kind==="waiting"||!act.length){
     add(itemMainSentence(it,kind));
   }else if(general){
-    itemStageSentences(it,d,true,"").forEach(add);
+    conciseStages(itemStageSentences(it,d,true,"")).forEach(add);
   }else{
     // 2.30: aşama cümlesi varsa işin ayrıca "başladı / devam ediyor" cümlesi yazılmaz, iş adı aşama cümlesinde geçer
-    var st=itemStageSentences(it,d,true,"");
+    var st=conciseStages(itemStageSentences(it,d,true,""));
     if(st.length)st.forEach(add);else add(itemMainSentence(it,kind));
   }
   limitSentences(j,d).forEach(add);
-  return enFix(parts.join(" "));
+  var out=enFix(parts.join(" "));
+  // 2.83: "Operation" başlıklı işte iş adı tekrarlanmaz: "Berthing alongside drydock has been completed."
+  if(/^operations?$/i.test((j.title||"").trim()))out=out.replace(new RegExp(" for the "+(j.loc||"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+" operations?","gi"),"");
+  return out;
 }
 /* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
 var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",raild:"rail",railes:"rails",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
@@ -1519,8 +1516,8 @@ function autoPlan(j,d){
     });
     if(out.length)return out.join(" ");
   }
-  var ph=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(!ph.text)return "";
   var k=kindAt(j,d);
+  var ph=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(!ph.text)return "";
   var word=dayEntry(j.id,d).tom==="bitecek"?"completed":(k==="planned"?"started":"ongoing");
   if(ph.test&&word!=="ongoing")word="carried out";
   return ph.text+" will be "+word+".";
@@ -1663,6 +1660,34 @@ function buildReport(sids,d,opt){
 /* 2.74: aşama adı düzeltmeleri: "Dismounting(2pcs)" → "Dismounting (2 pcs)", "(1 pcs)" → "(1 pc)" */
 function stNorm(n){
   return String(n||"").trim().replace(/([A-Za-z])\(/g,"$1 (").replace(/\((\d+)\s*(pcs|pc|adet)\)/gi,function(m,k){return "("+k+(k==="1"?" pc)":" pcs)");});
+}
+
+/* 2.83: kısa rapor. Kadir'in 31 elle düzeltmesinden çıkan kurallar:
+   - Bugün başlayan aşama varsa, süren aşamaların listesi yazılmaz (yeni olan öne çıkar).
+   - "carried out" ölçüm ve test cümleleri, başka cümle varsa yazılmaz.
+   - İlk cümleden sonra üç ve daha fazla kalemlik liste yazılmaz.
+   - Marking, başka kalem varsa listeden çıkar.
+   - Bir iş için en çok iki cümle. */
+function conciseStages(list){
+  list=list.map(function(x){return enFix(x).replace(/^([^,]*?dismounting) and ((?:[a-z]+ )?(?:blasting|painting|repair|cleaning|welding|cutting|overhaul|grinding)\b.*) (have) been completed\.$/i,function(m,a,b){return b.charAt(0).toUpperCase()+b.slice(1)+" has been completed.";});});
+  if(list.length<=1)return list;
+  var out=list.map(function(x){
+    // marking listeden düşer: "Marking, manhole opening and gas freeing have been completed." → "Manhole opening and gas freeing have been completed."
+    var y=x.replace(/^Marking(?:, | and )(.+)$/,function(m,rest){return rest.charAt(0).toUpperCase()+rest.slice(1);}).replace(/, marking(?= and | (?:has|have|is|are) )/i,"").replace(/ and marking(?= (?:has|have|is|are) )/i,"");
+    if(y!==x&&/^[^,]+ and [^,]+ (has|have) been/.test(y)===false)y=y.replace(/ have been /," has been ").replace(/ are /," is ");
+    // tek kalem kaldıysa fiil tekil olur
+    if(!/,| and /.test(y.replace(/ for the .*$/,"").replace(/ (has|have|is|are) .*/,"")))y=y.replace(/ have been /," has been ").replace(/ are (ongoing|in progress)/," is $1");
+    return y;
+  }).filter(function(x,i){return !/^Marking (has|have) been completed\.$/.test(x)&&!(i>0&&/^[^,]*dismounting(?: \([^)]*\))? (has|have) been completed\.$/i.test(x));});
+  var first=out[0],rest=out.slice(1);
+  var started=out.some(function(x){return / (has|have) been started\.$/.test(x);});
+  rest=rest.filter(function(x){
+    if(started&&/ (is|are) (ongoing|in progress)\.$/.test(x))return false;
+    if(/ (has|have) been carried out\.$/.test(x))return false;
+    var items=x.replace(/ (has|have|is|are) .*$/,"").split(/, | and /).length;
+    return items<3;
+  });
+  return [first].concat(rest).slice(0,2);
 }
 
 /* ============================ Fotoğraflar (IndexedDB) ============================ */
@@ -2980,8 +3005,18 @@ ACT.movesel=function(el){
     (jobs.length?"":'<p class="hint">Bu günde iş yok.</p>')+'<p class="lbl mvsec mvrest">Listedeki diğer işler ('+rest.length+')</p><div class="pick mvrest">'+rest.map(b).join("")+'</div></div>'+
     '<button class="btn wide" data-m="_pool">Günün havuzuna</button>'+
     // 2.53: yanlış gemiye eklenmiş fotoğraflar öteki geminin havuzuna taşınabilir
-    activeShips().filter(function(x){return x!==first.s;}).map(function(x){return '<button class="btn wide" data-m="_ship:'+x+'">'+esc(ship(x).name)+' havuzuna</button>';}).join(""),function(v){
+    activeShips().filter(function(x){return x!==first.s;}).map(function(x){return '<button class="btn wide" data-m="_ship:'+x+'">'+esc(ship(x).name)+' havuzuna</button>';}).join(""),function cb(v){
     if(!v)return;
+    // 2.83: daha önceki bir günde tamamlanmış işe fotoğraf atılırken sorulur; iş bitti diye unutup çekilen fotoğraf yanlış işe gitmesin
+    var vj=v.charAt(0)!=="_"&&job(v),dn=vj&&doneOn(vj,addDays(first.d,-1));
+    if(dn&&!ACT.movesel._ok){
+      modal('<h3>Bu iş tamamlanmıştı</h3><p><b>'+esc(vj.loc)+'</b> '+esc(vj.title)+' işi '+fmtShort(dn)+' günü tamamlandı.</p><p class="hint">Fotoğraf yine de bu işe eklenirse iş bu günün raporunda tekrar görünür.</p>'+
+        '<button class="btn primary wide" data-m="back">Başka iş seç</button><button class="btn wide" data-m="ok">Yine de bu işe ekle</button>',function(w){
+        if(w==="ok"){ACT.movesel._ok=1;try{cb(v);}finally{ACT.movesel._ok=0;}}
+        else if(w==="back")ACT.movesel(el);
+      });
+      return;
+    }
     if(v.indexOf("_ship:")===0){var to=v.slice(6);ids.forEach(function(id){patch("p:"+id,{j:"",s:to});delete VIEW.sel[id];});saveNow();render(true);toast(ids.length+" fotoğraf "+ship(to).name+" havuzuna taşındı");return;}
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool"){setDayEntry(v,first.d,{on:true});markStarted(v,first.d);   // 2.82: fotoğraf atılan iş o güne Started olarak girer
@@ -3324,13 +3359,7 @@ function reportPage(d){
   body+='<label class="check"><input type="checkbox" data-c="repstages"'+(UI.repStages?" checked":"")+'> Sona aşama ve tarih tablosunu ekle (Stage Progress Record)</label>'+'<label class="check"><input type="checkbox" data-c="rephl"'+(UI.repHL?" checked":"")+'> Başa günün öne çıkanlarını ekle (Highlights of the Day)</label><div id="repwarn"></div>'+
     '<button class="btn primary wide" data-a="word" data-d="'+d+'" data-mode="download">Word raporunu indir</button><button class="btn wide" data-a="word" data-d="'+d+'" data-mode="share">Paylaş</button>'+
     '<button class="btn wide" data-a="phzip" data-d="'+d+'">'+ic("img")+' Günün fotoğraflarını zip olarak indir</button>'+
-    '<label class="check"><input type="checkbox" data-c="repsmall"'+(UI.repSmall?" checked":"")+'> Küçük boyutlu rapor: fotoğraflar sıkıştırılır, mail ekine sığar</label>'+
-    '<h3 class="sh">Mail ile gönder</h3><div class="card pad"><label>Alıcılar, virgülle ayırın<input type="email" multiple data-c="mailto" value="'+esc(UI.mailTo||"")+'" autocomplete="email"></label>'+
-    '<label>Hitap<input data-c="mailhi" value="'+esc(UI.mailHi||"İyi günler çarkçıbaşım.")+'"></label>'+
-    '<label>İmza<input data-c="mailsign" value="'+esc(UI.mailSign||"")+'" placeholder="İsteğe bağlı, ör. Kadir"></label>'+
-    '<label class="check"><input type="checkbox" data-c="mailzip"'+(UI.mailZip!==false?" checked":"")+'> Fotoğrafların zip dosyasını da gönder</label>'+
-    '<button class="btn primary wide" data-a="mailrep" data-d="'+d+'">Drive\'a yükle ve maili hazırla</button>'+
-    '<p class="hint">Rapor ve zip Drive\'da "GemiTakip v2 / Raporlar" klasörüne yüklenir. Maile dosya yerine indirme bağlantısı konur, böylece 25 MB ek sınırına takılmaz. Bağlantıyı alan herkes dosyayı açabilir.</p></div>';
+    '<label class="check"><input type="checkbox" data-c="repsmall"'+(UI.repSmall?" checked":"")+'> Küçük boyutlu rapor: fotoğraflar sıkıştırılır, dosya küçülür</label>';
   setTimeout(function(){
     missingLocal().then(function(m){
       var ids=reportPhotoIds(sids,d).filter(function(i){return m.indexOf(i)>=0;}),el=$("#repwarn");
@@ -3343,46 +3372,8 @@ ACT.repship=function(el){uiSet({repShip:el.dataset.v});render(true);};
 CHG.repstages=function(el){uiSet({repStages:el.checked});};
 CHG.rephl=function(el){uiSet({repHL:el.checked});};
 CHG.repsmall=function(el){uiSet({repSmall:el.checked});};
-CHG.mailto=function(el){uiSet({mailTo:el.value.trim()});};
-CHG.mailsign=function(el){uiSet({mailSign:el.value});};
-CHG.mailhi=function(el){uiSet({mailHi:el.value});};
-CHG.mailzip=function(el){uiSet({mailZip:el.checked});};
-/* 2.60: rapor ve fotoğraf zip'i Drive'a yüklenir, bağlantıyla paylaşılır, mail uygulaması hazır metinle açılır */
-ACT.mailrep=function(el){
-  if(!el.dataset.flagok){return flagGate(reportSids(),el.dataset.d,function(){el.dataset.flagok="1";ACT.mailrep(el);setTimeout(function(){delete el.dataset.flagok;},500);});}
-  var d=el.dataset.d,sids=reportSids(),zip=UI.mailZip!==false,label=el.textContent;
-  function st(t){el.textContent=t;}
-  el.disabled=true;st("Drive'a bağlanılıyor…");
-  withDrive().then(function(){st("Rapor hazırlanıyor…");return buildReport(sids,d,{stages:UI.repStages,hl:UI.repHL,small:UI.repSmall});}).then(function(r){
-    if(r.missing)throw new Error(r.missing+" fotoğraf bu cihazda yok. Önce Word raporunu indir düğmesine basıp eksikleri indirin.");
-    var up=[{name:r.name,blob:r.blob}];
-    return (zip?(st("Fotoğraflar paketleniyor…"),zipBlobFor(sids[0],d,dayPhotoList(sids[0],d)).then(function(z){if(z)up.push(z);})):Promise.resolve()).then(function(){
-      return reportFolder().then(function(fid){
-        var out=[];
-        return up.reduce(function(pr,f,i){return pr.then(function(){
-          st("Yükleniyor "+(i+1)+" / "+up.length+" · "+fmtNet(f.blob.size));
-          return bigUpload({name:f.name,parents:[fid]},f.blob).then(function(id){return shareAnyone(id).then(function(){out.push({name:f.name,size:f.blob.size,url:"https://drive.google.com/file/d/"+id+"/view?usp=sharing"});});});
-        });},Promise.resolve()).then(function(){return out;});
-      });
-    });
-  }).then(function(links){el.disabled=false;st(label);mailCompose(d,sids,links);},function(e){el.disabled=false;st("Tekrar dene");toast(e.message||"Gönderilemedi");});
-};
-function mailCompose(d,sids,links){
-  // 2.61: mail metni Türkçe; gemi adı ve tersane günü yazılır
-  var dt=d.split("-").reverse().join(".");
-  var names=sids.map(function(s){var yd=yardDay(s,d);return ship(s).name+(yd?" "+yd+". gün":"");});
-  var subj=sids.map(function(s){return ship(s).name;}).join(" ve ")+" "+(sids.length===1&&yardDay(sids[0],d)?yardDay(sids[0],d)+". Gün ":"")+"Raporu - "+dt;
-  var body=(UI.mailHi||"İyi günler çarkçıbaşım.")+"\n\n"+names.join(" ve ")+" raporu ve fotoğraflar ektedir.\n\n"+
-    links.map(function(l){return l.name+" - "+fmtNet(l.size)+"\n"+l.url;}).join("\n\n")+"\n\nİyi günler"+(UI.mailSign?"\n"+UI.mailSign:"");
-  var href="mailto:"+encodeURIComponent(UI.mailTo||"").replace(/%2C/gi,",").replace(/%40/g,"@")+"?subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
-  MAILTXT=subj+"\n\n"+body;
-  modal('<h3>Drive\'a yüklendi</h3><p class="hint">'+links.map(function(l){return esc(l.name)+" · "+fmtNet(l.size);}).join("<br>")+'</p>'+
-    '<a class="btn primary wide" href="'+esc(href)+'">Mail uygulamasını aç</a><button class="btn wide" data-m="share">Başka uygulamayla paylaş</button><button class="btn wide" data-m="copy">Metni kopyala</button><button class="btn wide" data-m="">Kapat</button>',function(v){
-    if(v==="share"&&navigator.share)navigator.share({title:subj,text:body}).catch(function(){});
-    else if(v==="copy"&&navigator.clipboard)navigator.clipboard.writeText(MAILTXT).then(function(){toast("Kopyalandı");});
-  });
-}
-var MAILTXT="";
+/* 2.83: mail ile gönderme kaldırıldı */
+
 ACT["dl-report"]=function(el){toast("İndiriliyor…");downloadPhotos(el.dataset.ids.split(",")).then(function(){render(true);}).catch(function(e){toast(e.message);});};
 /* 2.20: günün fotoğrafları tek zip dosyası. Ad: rapor sırası, yer, iş, sıra. Ör. "03 PS Reduction Gear - Maintenance - 2.jpg" */
 function zipName(t){return String(t||"").replace(/[\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim().slice(0,90);}
@@ -3580,7 +3571,9 @@ ACT["drv-sync"]=function(){
 ACT["drv-renew"]=ACT["drv-sync"];
 ACT["drv-off"]=function(){drvSave({enabled:false});DRV.token=null;try{sessionStorage.removeItem("ikg_tok");}catch(e){}render(true);};
 ACT["up-now"]=function(){if(!drvCfg().enabled){toast("Önce Drive'a bağlanın");return;}sync("photos").then(function(){toast(DRV.err||"Yükleme bitti");});};
-ACT["up-stop"]=function(){DRV.upStop=true;drvSave({autoUp:false});toast("Yükleme durduruldu");render(true);};
+// 2.83: Durdur yalnız o anki yüklemeyi durdurur; otomatik yükleme kapanmaz, bir sonraki eşitlemede devam eder.
+// 18 Aralık'ta telefonun fotoğraf deposu silindiğinde o günün fotoğrafları Drive'a gitmemişti; kalıcı kapanma buna yol açıyordu.
+ACT["up-stop"]=function(){DRV.upStop=true;toast("Yükleme durduruldu · bir sonraki eşitlemede devam eder");render(true);};
 function dlDone(){var d=DRV.dl;toast(d.done+" fotoğraf indi"+(d.fail?", "+d.fail+" inmedi":"")+(d.absent?", "+d.absent+" Drive'da yok":""));render(true);}
 ACT["dl-start"]=function(){withDrive().then(missingLocal).then(function(ids){return downloadPhotos(ids);}).then(dlDone).catch(function(e){toast(e.message);render(true);});};
 ACT["dl-today"]=function(){var t=todayISO();withDrive().then(missingLocal).then(function(ids){return downloadPhotos(ids.filter(function(id){var p=get("p:"+id);return p&&p.d===t;}));}).then(dlDone).catch(function(e){toast(e.message);render(true);});};
@@ -4117,6 +4110,8 @@ function sugCtx(sid,d){
   dayJobs(sid,d).forEach(function(j){today[j.id]=1;});
   // 2.79: o gün gerçekten aktif işler: başlamış ve bitmemiş, güne eklenmiş, planlı. Yalnız fotoğrafı olduğu için listeye giren sayılmaz.
   var act={};dayJobs(sid,d,true).forEach(function(j){act[j.id]=1;});
+  // 2.83: önceki bir günde tamamlanmış işler önerilerde geriye düşer
+  var done={},dprev=addDays(d,-1);Object.keys(cand).forEach(function(jid){if(doneOn(cand[jid],dprev))done[jid]=1;});
   var refs={};Object.keys(cand).forEach(function(jid){refs[jid]=[];});
   Object.keys(ix.ph).forEach(function(jid){
     var j=ix.jobs[jid];if(!j)return;
@@ -4134,7 +4129,7 @@ function sugCtx(sid,d){
     if(k.indexOf("t:")!==0||DB.r[k].x)return;
     var a=k.split(":");if(a[3]===d&&cand[a[1]]){marks.push({j:a[1],ts:DB.r[k].u});marked[a[1]]=1;}
   });
-  return {d:d,cand:cand,today:today,act:act,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
+  return {d:d,cand:cand,today:today,act:act,done:done,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
 }
 /* 2.68: gerçek verinle ölçüldü: en güçlü ipucu aynı gün birkaç dakika önce ya da sonra çekilip işe atılmış fotoğraf.
    Görüntü izi bütün işlere benzer puan veriyordu; artık işler arasındaki farkı sayılıyor, mutlak değeri değil.
@@ -4152,7 +4147,7 @@ function sugScore(c,gids,gts){
     c.sameDay.forEach(function(x){if(x.j!==jid||!gts||own[x.id])return;var m=Math.abs(x.ts-gts)/60000;
       if(m<=3)near=Math.max(near,0.6*(1-m/3));else if(m<=15)near=Math.max(near,0.2*(1-m/15));});
     // 2.79: 920 etiketli fotoğrafla ölçüldü: o gün aktif işler öne alınır, işaretlenen işler biraz daha
-    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:(c.marked[jid]?0.15:0)+(c.act&&c.act[jid]?0.4:c.today[jid]?0.05:0)});
+    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:(c.marked[jid]?0.15:0)+(c.act&&c.act[jid]?0.4:c.today[jid]?0.05:0)-(c.done&&c.done[jid]&&!c.marked[jid]?0.5:0)});
   });
   // görüntü: işlerin ortancasından ne kadar yukarıdaysa o kadar puan
   var vs=sc.filter(function(x){return x.vis>0;}).map(function(x){return x.vis;}).sort(function(a,b){return a-b;});
