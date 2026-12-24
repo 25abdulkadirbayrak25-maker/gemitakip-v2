@@ -368,7 +368,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.79";
+var APP_VER="2.80";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1878,10 +1878,11 @@ var MISSING_TH={},AUTO_DL={};
 function tlog(o){try{var a=JSON.parse(localStorage.getItem("ikg_tani")||"[]");o.t=new Date().toISOString().slice(5,19);a.push(o);if(a.length>400)a=a.slice(-400);localStorage.setItem("ikg_tani",JSON.stringify(a));}catch(e){}}
 /* 2.58: depo silinmesini yakalar. Aynı işaret hem fotoğraf veritabanına hem localStorage'a yazılır.
    Biri durup öbürü yoksa telefon o depoyu silmiş demektir; kullanıcı hemen görür ki ne yaptığını hatırlasın. */
-function wipeCheck(){
+function wipeCheck(prevSeen){
   var ls=null;try{ls=localStorage.getItem("ikg_born");}catch(e){}
   return idbGet("kv","born").then(function(ib){
-    var now=new Date().toISOString(),seen=null;try{seen=localStorage.getItem("ikg_seen");}catch(e){}
+    // 2.80: "en son sağlam" saati açılıştan ÖNCEKİ değerden okunur; önceden açılışta üzerine yazılıp kayboluyordu
+    var now=new Date().toISOString(),seen=prevSeen||null;
     if(ls&&!ib){tlog({ev:"SILINDI",what:"fotoğraf deposu",born:ls,lastSeen:seen});wipeWarn("Telefon bu uygulamanın fotoğraf deposunu silmiş. Kayıtlar ve uygulama ayarları duruyor."+(seen?" Uygulama en son "+seen.slice(0,16).replace("T"," ")+" saatinde sağlamdı.":""));}
     else if(!ls&&ib){tlog({ev:"SILINDI",what:"localStorage",born:ib.t});wipeCheck.ls=1;}
     else if(!ls&&!ib&&Object.keys(DB.r).length===0){wipeCheck.fresh=1;}
@@ -1894,9 +1895,17 @@ function wipeWarn(msg){
   setTimeout(function(){modal('<h3>Fotoğraflar telefondan silinmiş</h3><p>'+esc(msg)+'</p><p class="hint">Drive\'a yüklenmiş fotoğraflar güvende. Bu uyarıdan hemen önce telefonda ne yaptığınızı hatırlarsanız sorunun kaynağını bulmamıza yarar: temizleyici uygulama, Chrome verisini silme, eski GemiTakip simgesini kaldırma gibi. Ardından Ayarlar\'dan teşhis kaydını Drive\'a gönderin.</p><button class="btn primary wide" data-m="">Tamam</button>',function(){});},1500);
 }
 setInterval(function(){try{localStorage.setItem("ikg_seen",new Date(Date.now()+3*3600e3).toISOString());}catch(e){}},60000);
+function seenNow(){return new Date(Date.now()+3*3600e3).toISOString();}
 function tlogStart(){
-  wipeCheck();
-  try{localStorage.setItem("ikg_seen",new Date(Date.now()+3*3600e3).toISOString());}catch(e){}
+  var prev=null;try{prev=localStorage.getItem("ikg_seen");}catch(e){}
+  wipeCheck(prev);
+  try{localStorage.setItem("ikg_seen",seenNow());}catch(e){}
+  // 2.80: uygulama arka plandan dönünce de bakılır; silinme olursa hangi aralıkta olduğu dakikasıyla bilinir
+  document.addEventListener("visibilitychange",function(){
+    var p=null;try{p=localStorage.getItem("ikg_seen");}catch(e){}
+    if(document.visibilityState==="visible"){wipeCheck(p).then(function(){try{localStorage.setItem("ikg_seen",seenNow());}catch(e){}});}
+    else{try{localStorage.setItem("ikg_seen",seenNow());}catch(e){}}
+  });
   var recs=Object.keys(DB.r).filter(function(k){return k.indexOf("p:")===0&&!DB.r[k].x;});
   var mineIds=recs.filter(function(k){return DB.r[k].d.dv===devId();}).map(function(k){return k.slice(2);});
   Promise.all([idbKeys("thumb"),idbKeys("full"),navigator.storage&&navigator.storage.estimate?navigator.storage.estimate():Promise.resolve({}),navigator.storage&&navigator.storage.persisted?navigator.storage.persisted():Promise.resolve(null)]).then(function(r){
