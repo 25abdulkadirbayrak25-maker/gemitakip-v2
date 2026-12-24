@@ -358,13 +358,17 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 /* 2.76 */
 .jumpbtns{position:fixed;left:8px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:24;display:flex;flex-direction:column;gap:8px}
 .jumpbtns button{width:42px;height:42px;opacity:.92;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.94);color:var(--navy);font-size:18px;box-shadow:0 3px 10px rgba(11,31,51,.18)}
+
+/* 2.79 seri atama */
+.burstg{margin:8px 0 12px}
+.burstg .ph{cursor:pointer}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.78";
+var APP_VER="2.79";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -543,11 +547,12 @@ function kindAt(j,d){
   return !f||f===d?"commenced":"ongoing";
 }
 // d gününde ekranda görünecek işler
-function dayJobs(sid,d){
+function dayJobs(sid,d,noPh){
   var ix=index(),today=todayISO(),out=[];
   (ix.bySid[sid]||[]).forEach(function(j){
     var y=ix.y[j.id]&&ix.y[j.id][d],first=firstActivity(j.id);
-    var hasPh=(ix.ph[j.id]||[]).some(function(p){return p.d===d;});
+    // 2.79: noPh ile fotoğrafı olduğu için listeye giren işler sayılmaz (öneride "o gün aktif iş" bilgisi)
+    var hasPh=!noPh&&(ix.ph[j.id]||[]).some(function(p){return p.d===d;});
     var show=!!(y&&y.on)||hasPh;
     if(!show&&first&&first<=d){
       if(statusAt(j,d)==="tamam")show=doneOn(j,d)===d;
@@ -2956,6 +2961,7 @@ ACT.movesel=function(el){
     ids.forEach(function(id){patch("p:"+id,{j:v==="_pool"?"":v});delete VIEW.sel[id];});
     if(v!=="_pool"){setDayEntry(v,first.d,{on:true});var r=(UI.recentJobs||[]).filter(function(x){return x!==v;});r.unshift(v);uiSet({recentJobs:r.slice(0,8)});var jj=job(v);toast(ids.length+" fotoğraf → "+(jj?jj.loc:""));}
     saveNow();render(true);
+    if(v!=="_pool")setTimeout(function(){offerBurst(ids,v,first.s,first.d);},60);
   });
   // rest listesi aramadan önce kapalı görünür, arayınca hepsinde aranır
   var M=$("#modal"),q=$("#mv-q");
@@ -4021,7 +4027,10 @@ function fpSim(a,b){
 }
 var SERI_SN=150,SERI_BENZER=0.42;
 // 2.13a: işin iki gemide ortak anahtarı (gemiler sister ship, işler çoğunlukla aynı)
-function jobKey(j){return norm(j.loc)+"|"+norm(j.title);}
+/* 2.79: iki gemide adı yazım ya da boşluk farkıyla değişmiş iş aynı sayılır: "Maitenance" = "Maintenance", "Pistons(2pcs)" = "Pistons (2 pcs)" */
+var KEY_FIX={maitenance:"maintenance",renewimg:"renewing",dismountig:"dismounting",preperation:"preparation",flourescent:"fluorescent",montage:"mounting"};
+function keyPart(s){return norm(s).replace(/[a-zçğıöşü]+/g,function(w){return KEY_FIX[w]||w;}).replace(/pcs?\b/g,"").replace(/[^a-z0-9çğıöşü]+/g,"");}
+function jobKey(j){return keyPart(j.loc)+"|"+keyPart(j.title);}
 // Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
 // Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
 /* 2.66: öneri hesabı iki parçaya ayrıldı; havuz sayfası da "İşe at" penceresi de aynı hesabı kullanır */
@@ -4029,6 +4038,8 @@ function sugCtx(sid,d){
   var ix=index(),cand={},today={},byKey={};
   (ix.bySid[sid]||[]).forEach(function(j){cand[j.id]=j;byKey[jobKey(j)]=j.id;});
   dayJobs(sid,d).forEach(function(j){today[j.id]=1;});
+  // 2.79: o gün gerçekten aktif işler: başlamış ve bitmemiş, güne eklenmiş, planlı. Yalnız fotoğrafı olduğu için listeye giren sayılmaz.
+  var act={};dayJobs(sid,d,true).forEach(function(j){act[j.id]=1;});
   var refs={};Object.keys(cand).forEach(function(jid){refs[jid]=[];});
   Object.keys(ix.ph).forEach(function(jid){
     var j=ix.jobs[jid];if(!j)return;
@@ -4046,7 +4057,7 @@ function sugCtx(sid,d){
     if(k.indexOf("t:")!==0||DB.r[k].x)return;
     var a=k.split(":");if(a[3]===d&&cand[a[1]]){marks.push({j:a[1],ts:DB.r[k].u});marked[a[1]]=1;}
   });
-  return {d:d,cand:cand,today:today,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
+  return {d:d,cand:cand,today:today,act:act,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
 }
 /* 2.68: gerçek verinle ölçüldü: en güçlü ipucu aynı gün birkaç dakika önce ya da sonra çekilip işe atılmış fotoğraf.
    Görüntü izi bütün işlere benzer puan veriyordu; artık işler arasındaki farkı sayılıyor, mutlak değeri değil.
@@ -4063,12 +4074,13 @@ function sugScore(c,gids,gts){
     var near=0;
     c.sameDay.forEach(function(x){if(x.j!==jid||!gts||own[x.id])return;var m=Math.abs(x.ts-gts)/60000;
       if(m<=3)near=Math.max(near,0.6*(1-m/3));else if(m<=15)near=Math.max(near,0.2*(1-m/15));});
-    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:c.marked[jid]?0.15:c.today[jid]?0.05:0});
+    // 2.79: 920 etiketli fotoğrafla ölçüldü: o gün aktif işler öne alınır, işaretlenen işler biraz daha
+    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:(c.marked[jid]?0.15:0)+(c.act&&c.act[jid]?0.4:c.today[jid]?0.05:0)});
   });
   // görüntü: işlerin ortancasından ne kadar yukarıdaysa o kadar puan
   var vs=sc.filter(function(x){return x.vis>0;}).map(function(x){return x.vis;}).sort(function(a,b){return a-b;});
   var med=vs.length?vs[Math.floor(vs.length/2)]:0,top=vs.length?vs[vs.length-1]:0,span=Math.max(0.05,top-med);
-  var vw=gids.some(function(id){return EM[id];})?0.75:0.5;
+  var vw=gids.some(function(id){return EM[id];})?1:0.5;
   sc.forEach(function(x){x.score=(x.vis>med?vw*(x.vis-med)/span:0)+x.near+x.bonus;});
   sc.sort(function(a,b){return b.score-a.score;});
   return sc;
@@ -4155,6 +4167,42 @@ ACT["sort-other"]=function(el){
     if(v)sortAssign(ids,v,d);
   });
 };
+
+/* 2.79: seri atama. Fotoğraflar işe atılınca havuzda aynı dakikalarda çekilmiş diğerleri sorulur.
+   Gerçek veride 1 dakika içindeki ardışık fotoğrafların yarısı aynı işe ait; bu yüzden hepsi otomatik gitmez, sen seçersin.
+   Bir dakika içinde ve görüntüsü çok benzeyenler (ölçümde %77 doğru) hazır işaretli gelir. */
+var BURST_SN=90,BURST_MAX=12;
+function burstCandidates(ids,s,d){
+  var moved={},times=[];ids.forEach(function(id){moved[id]=1;var p=get("p:"+id);if(p&&p.ts)times.push(p.ts);});
+  if(!times.length)return [];
+  var pool=poolOf(s,d).filter(function(p){return !moved[p.id]&&p.ts;}).sort(function(a,b){return a.ts-b.ts;});
+  var inSet={},changed=true,ts=times.slice();
+  // zincir: işe atılan ya da zincire giren bir fotoğrafa 90 saniyeden yakın olanlar
+  while(changed){changed=false;
+    pool.forEach(function(p){if(inSet[p.id])return;if(ts.some(function(t){return Math.abs(t-p.ts)<=BURST_SN*1000;})){inSet[p.id]=1;ts.push(p.ts);changed=true;}});}
+  var out=pool.filter(function(p){return inSet[p.id];});
+  // atılan fotoğraflara zamanca en yakınlar öncelikli
+  out.forEach(function(p){p._gap=Math.min.apply(null,times.map(function(t){return Math.abs(t-p.ts);}))/1000;});
+  out.sort(function(a,b){return a._gap-b._gap;});out=out.slice(0,BURST_MAX).sort(function(a,b){return a.ts-b.ts;});
+  out.forEach(function(p){var sim=0;ids.forEach(function(id){var v=emSim(id,p.id);if(v!==null&&v>sim)sim=v;});p._pre=p._gap<=60&&sim>=0.75;});
+  return out;
+}
+function offerBurst(ids,jid,s,d){
+  var j=job(jid);if(!j)return;
+  var list=burstCandidates(ids,s,d);if(!list.length)return;
+  var pick={};list.forEach(function(p){if(p._pre)pick[p.id]=1;});
+  function cnt(){return Object.keys(pick).length;}
+  modal('<h3>Aynı dakikalarda '+list.length+' fotoğraf daha var</h3><p class="hint"><b>'+esc(j.loc)+'</b> '+esc(j.title)+' işine ait olanlara dokun. Çok benzeyenler hazır işaretli.</p>'+
+    '<div class="pgrid burstg">'+list.map(function(p){return '<div class="ph'+(pick[p.id]?" sel":"")+'" data-bs="'+p.id+'"><button class="th" type="button" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span></div>';}).join("")+'</div>'+
+    '<button class="btn primary wide" data-m="ok" id="bs-ok">Seçilenleri ekle ('+cnt()+')</button><button class="btn wide" data-m="">Geç</button>',function(v){
+    if(v!=="ok")return;var sel=Object.keys(pick);if(!sel.length)return;
+    sel.forEach(function(id){patch("p:"+id,{j:jid});delete VIEW.sel[id];});saveNow();render(true);toast(sel.length+" fotoğraf daha → "+j.loc);
+  });
+  var M=document.getElementById("modal");if(!M)return;
+  M.addEventListener("click",function(e){var c=e.target.closest("[data-bs]");if(!c)return;var id=c.getAttribute("data-bs");
+    if(pick[id])delete pick[id];else pick[id]=1;c.classList.toggle("sel",!!pick[id]);var b=document.getElementById("bs-ok");if(b)b.textContent="Seçilenleri ekle ("+cnt()+")";});
+  paintThumbs();
+}
 
 /* ============================ İş kartı ============================ */
 function badge(j,d){
