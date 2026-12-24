@@ -382,7 +382,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.83";
+var APP_VER="2.84";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -3768,11 +3768,30 @@ ACT.emscan=function(el){el.disabled=true;el.textContent="Tanınıyor…";EM_STAT
 CHG.adddayph=function(el){
   var files=el.files;if(!files||!files.length)return;
   var arr=Array.prototype.slice.call(files),d=el.dataset.d,s0=el.dataset.s;el.value="";
-  toast("Fotoğraflar kontrol ediliyor…");
-  function day(f){var t=nameTs(f.name)||f.lastModified||0;if(!t)return "";var x=new Date(t);return x.getFullYear()+"-"+("0"+(x.getMonth()+1)).slice(-2)+"-"+("0"+x.getDate()).slice(-2);}
-  function tsOf(f){return nameTs(f.name)||f.lastModified||0;}
+  // 2.84: çekim zamanı önce fotoğrafın içindeki EXIF'ten okunur. Galeriden gelen dosyanın adı ve değişme zamanı
+  // çoğu zaman çekim zamanı değildir; 2.82'de bu yüzden fotoğraflar "başka gün" sayılıp alınmıyordu.
   var img=arr.filter(function(f){return !(f.type&&!/^image\//.test(f.type)&&!/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));});
-  var today=img.filter(function(f){return day(f)===d;}),other=img.length-today.length;
+  var TS={},i=0;
+  function tsOf(f){return TS[f.name+"|"+f.size]||0;}
+  function day(t){if(!t)return "";var x=new Date(t);return x.getFullYear()+"-"+("0"+(x.getMonth()+1)).slice(-2)+"-"+("0"+x.getDate()).slice(-2);}
+  function readOne(){
+    if(i>=img.length)return Promise.resolve();
+    var f=img[i++];if(i%20===0)toast("Çekim tarihleri okunuyor "+i+" / "+img.length);
+    return exifDate(f).then(function(){var k=f.name+"|"+f.size;TS[k]=EXIF_MS[k]||nameTs(f.name)||f.lastModified||0;}).then(readOne);
+  }
+  toast("Çekim tarihleri okunuyor…");
+  Promise.all([readOne(),readOne(),readOne()]).then(function(){
+    var byDay={};img.forEach(function(f){var x=day(tsOf(f));byDay[x]=(byDay[x]||0)+1;});
+    if(!byDay[d]){
+      var ds=Object.keys(byDay).filter(Boolean).sort();
+      modal('<h3>Seçilenlerde '+fmtShort(d)+' günü çekilmiş fotoğraf yok</h3><p class="hint">Seçtiğin '+img.length+' fotoğrafın çekildiği günler aşağıda. Hangi günün fotoğrafları eklensin?</p>'+
+        ds.map(function(x){return '<button class="btn wide" data-m="'+x+'">'+fmtShort(x)+' · '+byDay[x]+' foto</button>';}).join("")+'<button class="btn wide" data-m="">Vazgeç</button>',function(v){if(v)go(v);});
+      return;
+    }
+    go(d);
+  });
+  function go(d){
+  var today=img.filter(function(f){return day(tsOf(f))===d;}),other=img.length-today.length;
   findDupes(today).then(function(dup){return dup;},function(){return [];}).then(function(dup){
     var isDup={};dup.forEach(function(x){isDup[x.f.name+"|"+x.f.size]=1;});
     var fresh=today.filter(function(f){return !isDup[f.name+"|"+f.size];}).sort(function(a,b){return tsOf(a)-tsOf(b);});
@@ -3800,6 +3819,7 @@ CHG.adddayph=function(el){
     M.addEventListener("click",function(e){var b=e.target.closest("[data-gi]");if(!b)return;groups[+b.dataset.gi].s=b.dataset.gs;
       document.getElementById("dg-rows").innerHTML=rows();var ok=document.getElementById("dg-ok");if(ok)ok.textContent="Havuza ekle ("+cnt()+")";});
   });
+  }
 };
 
 /* ============ 2.29: İşi düzenle ekranında başlık başlık aşama düzenleyici ============
