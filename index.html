@@ -386,7 +386,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.85";
+var APP_VER="2.86";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1380,6 +1380,16 @@ function stagePhrase(loc,title,text,first){
   }
   var t=enLower(title||"");
   text=String(text||"").replace(/\bgas free\b/ig,function(m){return m.charAt(0)==="G"?"Gas freeing":"gas freeing";});   // 2.46
+  // 2.86: nesne adlı işte (boru, motor, piston …) iskele ve taşıma gibi yardımcı aşamalar nesneye yapılmaz; iş adı sona gelir:
+  // "Pipe transfer and scaffolding for the Scrubber New Drain Pipe installation", "Scrubber New Drain Pipe transfer and scaffolding" değil.
+  // Tank, güverte, kuyu gibi yer adlarında eski biçim kalır: "HFO TK 30 gas freeing", "Bilge Well Det-A marking"
+  if(first&&loc&&text&&!MINOR_RX.test(t)&&!/^transfer( to \w+)?$/i.test(String(text).trim())&&String(text).split(/\s*,\s*|\s+and\s+/).every(function(n){return MINOR_RX.test(n);})&&/scaffold|preparation|preperation|marking|protect|covering|masking/i.test(String(text))){
+    var lw=String(loc).replace(/\([^)]*\)/g," ").replace(/\bDet-\S+/gi," ").replace(/\b(no:?\s*\d+|\d+|fwd|aft|ps|stb|port|starboard|p|s|upper|lower)\b/gi," ").trim().split(/\s+/).pop()||"";
+    if(!/^(deck|decks|ramp|ramps|room|rooms|area|areas|hold|holds|tunnel|side|sides|station|top|bottom|space|spaces|compartment|platform|level|flat|alley|store|workshop|bay|tk|tank|tanks|well|wells|funnel|hull|shell|void|cofferdam|chest|chests|mast|bridge|wing|wings|deckhouse|accommodation)$/i.test(lw)){
+      var mp=enActivityPhrase("",enLower(String(text)));
+      if(mp.text){mp.text+=forJob(loc,title);return mp;}
+    }
+  }
   // 2.61: "Preparation", "Protection", "Measurement" gibi etkinlik adları parça sayılmaz;
   // "Preparation for the Bridge Wing Sunshade renewing" olur, "Preparation renewing" olmaz
   var activity=/(tion|sion|ment|ance|ence|sis)$/i.test(String(text||"").trim());
