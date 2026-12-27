@@ -380,13 +380,15 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 /* 2.85 Claude cümleleri */
 .paperbox textarea.byc{background:#f0fdf4;box-shadow:inset 0 0 0 1px #86efac}
 .ctabbox{margin-bottom:10px}
+.sennote{margin:-4px 0 10px;font-size:13px;line-height:1.45}
+.sennote .link{padding:4px 2px}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.86";
+var APP_VER="2.87";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -554,6 +556,13 @@ function doneOn(j,d){
 }
 // 2.26: genel görünüm işleri (ör. Tank Top Deck · General Views) yalnız fotoğraf taşır; o gün fotoğrafı varsa rapora girer, plana girmez
 function isGeneralView(j){return /^general views?$/i.test(String(j&&j.title||"").trim());}
+// 2.87: işin ilk günü aşamalar "Başladı" değil "Devam ediyor" işaretlendiyse iş daha önce başlamıştır
+function onlyOngoing(j,d){
+  if(d<MARK_WORD_FROM)return false;
+  var t=index().t[j.id]||{},dv=false,st=false;
+  Object.keys(t).forEach(function(s){t[s].forEach(function(r){if(r.d===d){if(r.s==="devam")dv=true;else if(r.s==="started")st=true;}});});
+  return dv&&!st;
+}
 function kindAt(j,d){
   if(isGeneralView(j))return (index().ph[j.id]||[]).some(function(p){return p.d===d;})?"ongoing":"planned";
   var s=statusAt(j,d);
@@ -561,7 +570,7 @@ function kindAt(j,d){
   if(s==="bekleme")return "waiting";
   if(s==="planlandi"||s==="soon")return "planned";
   var f=firstActivity(j.id);
-  if(f===d&&dayEntry(j.id,d).cont)return "ongoing";   // 2.50: kullanıcı "zaten başlamıştı" dedi
+  if(f===d&&(dayEntry(j.id,d).cont||onlyOngoing(j,d)))return "ongoing";   // 2.50: kullanıcı "zaten başlamıştı" dedi
   return !f||f===d?"commenced":"ongoing";
 }
 // d gününde ekranda görünecek işler
@@ -622,6 +631,30 @@ function idleSince(j,d){
 // 2.42: iki tür ara: iş ekranındaki kutu yarından itibaren (bugünün cümlesi yazılır),
 // durum menüsündeki "Ara verildi" hemen (bugün de rapora girmez). Bu gün ara verilmiş görünür mü?
 function idleNow(j,d){var w=idleSince(j,d);if(!w)return false;if(w<d)return true;var r=get("w:"+j.id+":"+w);return !!(r&&r.now);}
+/* 2.87: aşama işaretlenince iş beklemeden ya da bugünkü aradan kendiliğinden çıkar; son yapılan işlem geçerlidir.
+   Yanlış dokunup işareti geri alınca bekleme geri gelir. Döner: gösterilecek kısa bilgi. */
+function afterMark(j,d,val){
+  var hk="h:"+j.id+":"+d,h=lastAt(index().h[j.id],d),r=get(hk);
+  if(val==="started"||val==="devam"||val==="tamam"){
+    if(h&&h.h){
+      // geçmiş bir gün işaretlendiyse yalnız o gün açılır, sonraki günlerin beklemesi sürer
+      var n=addDays(d,1),hn=lastAt(index().h[j.id],n);
+      if(d<todayISO()&&hn&&hn.h&&!get("h:"+j.id+":"+n))put("h:"+j.id+":"+n,{h:true,why:hn.why||""});
+      put(hk,{h:false,auto:1,was:h.d===d?{h:true,why:h.why||""}:null});return "Bekleme kaldırıldı, işin cümlesi rapora girdi";
+    }
+    if(idleNow(j,d)){put("w:"+j.id+":"+d,{v:false});return "Ara verme kaldırıldı, işin cümlesi rapora girdi";}
+  }else if(r&&r.auto&&!r.h){
+    var t=index().t[j.id]||{},any=Object.keys(t).some(function(s){return t[s].some(function(x){return x.d===d&&/^(started|devam|tamam)$/.test(x.s);});});
+    if(!any){if(r.was)put(hk,r.was);else del(hk);return "İş yeniden beklemede";}
+  }
+  return "";
+}
+// Bekleyen işe bugün "Planlandı" konduysa yarının planına yazılır
+function planOverHold(j,d){
+  var h=lastAt(index().h[j.id],d);if(!h||!h.h)return false;
+  var hu=(DB.r["h:"+j.id+":"+h.d]||{}).u||0,t=index().t[j.id]||{};
+  return Object.keys(t).some(function(s){return t[s].some(function(r){return r.d===d&&r.s==="plan"&&r.u>hu;});});
+}
 function setHold(j,d,on,why){var o={h:!!on};if(on&&why)o.why=why;put("h:"+j.id+":"+d,o);}
 // 2.46: bekleme nedeni ve başladığı gün
 var WAIT_WHY=[["spare parts","Yedek parça"],["service engineer","Servis mühendisi"],["class approval","Klas onayı"],["shipyard team","Tersane ekibi"],["owner decision","Şirket kararı"],["dry docking","Havuza giriş"],["undocking","Havuzdan çıkış"]];
@@ -855,7 +888,7 @@ function enIsPluralWord(w){
   return w.length>3&&/s$/.test(w)&&!/(ss|us|is|as|os)$/.test(w);
 }
 // Eylem bildiren son kelimeler: bunlarla biten ifadeye "work" eklenmez
-var EN_ACTION_NOUN=/^(extension|extensions|test|tests|testing|trial|trials|measurement|measurements|inspection|inspections|survey|surveys|check|checks|calibration|calibrations|reading|readings|works?|installation|installations|application|maintenance|overhaul|overhauls|renewal|renewals|removal|repair|repairs|modification|modifications|transfer|preparation|replacement|service|treatment|operation|connection|connections|disconnection|access|paint|coat|montage|rework|update|assembly|reassembly)$/i;
+var EN_ACTION_NOUN=/^(extension|extensions|test|tests|testing|trial|trials|measurement|measurements|inspection|inspections|survey|surveys|check|checks|calibration|calibrations|reading|readings|works?|installation|installations|application|maintenance|overhaul|overhauls|renewal|renewals|removal|repair|repairs|modification|modifications|transfer|preparation|replacement|service|treatment|operation|connection|connections|disconnection|access|paint|coat|montage|rework|update|assembly|reassembly|fabrication|isolation|retraction|protection|penetration|detection|refurbishment|withdrawal|adjustment|modification|disassembly|ndt)$/i;
 var EN_NOUN_ING=/^(coupling|couplings|bearing|bearings|ring|rings|spring|springs|wing|wings|ceiling|ceilings|grating|gratings|piping|casing|casings|railing|railings|string|fairing|flooring|building|housing|housings|landing|mooring|sling|slings|lining|linings|bushing|bushings|fitting|fittings|thing|tubing|wiring|sheathing|engineering)$/i;
 var EN_PARTICLE=/^(up|in|out|back|down|off|on)$/i;
 function enHeadWord(part){
@@ -886,7 +919,7 @@ function enIsPluralPhrase(a){
 /* 2.65: aşama adı eylem mi, parça adı mı? Yalnız baş kelimeye bakılır, edattan sonrası sayılmaz:
    "General Service Pump Suction Valve" parça, "Transfer to Workshop" eylem, "Lowering Anchor and Ranging Chain" eylem */
 var EN_PREP=/\s(to|at|from|into|onto|on|by|with|between|through|around|in|alongside|under|over|for|of)\s/i;
-var EN_OBJ_HEAD=/^(valve|valves|pump|pumps|cooler|coolers|filter|filters|motor|motors|damper|dampers|liner|liners|pipe|pipes|plate|plates|tank|tanks|box|boxes|cover|covers|door|doors|ladder|ladders|crane|cranes|davit|davits|boat|boats|winch|winches|gear|gears|seal|seals|propeller|rudder|shaft|shafts|engine|engines|generator|generators|compressor|compressors|heater|heaters|fan|fans|anchor|chain|hatch|hatches|sensor|sensors|switch|switches|panel|panels|cabinet|cabinets|line|lines|heads|head|gun|guns|hose|hoses|flange|flanges|bolt|bolts|stud|studs|anode|anodes|grating|gratings|light|lights|cable|cables)$/i;
+var EN_OBJ_HEAD=/^(valve|valves|pump|pumps|cooler|coolers|filter|filters|motor|motors|damper|dampers|liner|liners|pipe|pipes|plate|plates|tank|tanks|box|boxes|cover|covers|door|doors|ladder|ladders|crane|cranes|davit|davits|boat|boats|winch|winches|gear|gears|seal|seals|propeller|rudder|shaft|shafts|engine|engines|generator|generators|compressor|compressors|heater|heaters|fan|fans|anchor|chain|hatch|hatches|sensor|sensors|switch|switches|panel|panels|cabinet|cabinets|line|lines|heads|head|gun|guns|hose|hoses|flange|flanges|bolt|bolts|stud|studs|anode|anodes|grating|gratings|light|lights|cable|cables|flap|flaps)$/i;
 function enStageIsAction(a){
   a=String(a||"").replace(/\s*\([^)]*\)/g,"").trim();if(!a)return false;
   if(EN_ACTION_OF.exec(a))return true;
@@ -1313,19 +1346,26 @@ function reportEntries(j,d){
     } else out.push(g);
   });
   groups=out;
+  var order={};jobStages(j).forEach(function(st,i){order[st.id]=i;});
   return groups.map(function(g){
     var s=combine(g.parts.map(function(p){return p.s;})),on="";
     g.parts.forEach(function(p){if(p.on>on)on=p.on;});
-    if(s==="devam"||s==="started")s=g.first===d&&!dayEntry(j.id,d).cont?"started":"devam";
-    return {name:g.name,gname:g.gname||g.name,status:s,doneDate:s==="tamam"?on:"",ids:g.ids,grouped:!g.split&&(g.ids.length>1||byName["g|"+g.name]===g)};
+    // 2.87: bugün konan işaretler (today, mu: en son işaretin zamanı); cümledeki fiil bugünkü işaretin kendisidir:
+    // "Başladı" → has been started, "Devam ediyor" → is ongoing
+    var mk={},mu=0;
+    g.ids.forEach(function(id){((index().t[j.id]||{})[id]||[]).forEach(function(r){if(r.d===d&&/^(started|devam|tamam)$/.test(r.s)){mk[r.s]=1;if(r.u>mu)mu=r.u;}});});
+    if(s==="devam"||s==="started")s=d>=MARK_WORD_FROM?(mk.started?"started":"devam"):g.first===d&&!dayEntry(j.id,d).cont?"started":"devam";
+    return {name:g.name,gname:g.gname||g.name,status:s,doneDate:s==="tamam"?on:"",ids:g.ids,grouped:!g.split&&(g.ids.length>1||byName["g|"+g.name]===g),
+      idx:Math.max.apply(null,g.ids.map(function(id){return order[id];})),today:!!(mk.started||mk.devam||mk.tamam),mu:mu,first:g.first};
   });
 }
+var MARK_WORD_FROM="2026-12-27";   // bu günden önce "Başladı" seçeneği yoktu, eski günlerin cümlesi değişmesin
 function viewItem(j,d){return {id:j.id,job:j.loc||"",title:jobTitle(j),entries:reportEntries(j,d)};}
 /* 2.65: aşamanın rapor ifadesi elle bir kez yazılırsa her gün o kullanılır: "q:iş:aşama-adı" */
 function stageOverride(jid,name){var r=get("q:"+jid+":"+norm(name||""));return r&&r.v?String(r.v).trim():"";}
 function ovSentence(ov,kind){var h=enHeadWord(ov.split(/\s+for the\s+/i)[0]);var plural=/\band\b|,/.test(ov.split(/\s+for the\s+/i)[0])||enIsPluralWord(h);var test=/^(test|tests|check|checks|inspection|inspections|measurement|measurements|survey)$/i.test(h);return ov.replace(/\.$/,"")+" "+enPhraseFor(kind,plural,test)+".";}
 function itemMainSentence(it,kind){
-  var ph=enActivityPhrase(it.job,enLower(it.title||""));
+  var ph=jobPhrase(it.job,it.title||"");
   if(!ph.text)return "";
   return ph.text+" "+enPhraseFor(kind,ph.plural,ph.test)+".";
 }
@@ -1338,177 +1378,16 @@ function activeEntries(it,d){
     return e.status==="devam"||e.status==="started";
   });
 }
-// 2.11: aynı eylemle biten iki ve fazla aşama kendi cümlesini kurar
-// ("valve rocker, cylinder head and piston dismounting …" ayrı, "… renewing …" ayrı); tek kalanlar birlikte yazılır.
-// Dönüş: [[adlar, 0 iş / 1 test, tek eylem mi], …] aşama sırasıyla
-function stageChunks(names){
-  var tests=names.filter(function(n){var w=enHeadWord(enLower(n));return EN_SELF_NOUN.test(w)&&!/^works?$/i.test(w);});
-  var works=names.filter(function(n){return tests.indexOf(n)<0;});
-  var chunks=[];
-  [works,tests].forEach(function(grp,gi){
-    var by={},order=[],used={};
-    grp.forEach(function(n){var k=enHeadWord(enLower(n)).toLowerCase();if(!by[k]){by[k]=[];order.push(k);}by[k].push(n);});
-    // yalnız eylem kelimesiyle (dismounting, renewing, measurement …) biten ve "and" içermeyen adlar ayrılır
-    order.forEach(function(k){
-      var ok=by[k].length>1&&enIsAction(k)&&!by[k].some(function(n){return /\band\b|&|,/i.test(n);});
-      if(ok){chunks.push([by[k],gi,1]);by[k].forEach(function(n){used[n]=1;});}
-    });
-    var single=grp.filter(function(n){return !used[n];});   // kalanlar ilk sıralarıyla
-    if(single.length)chunks.push([single,gi,0]);
-  });
-  // cümleler aşama sırasını izler: her parça ilk aşamasının yerinde yazılır
-  chunks.sort(function(a,b){return a[1]-b[1]||names.indexOf(a[0][0])-names.indexOf(b[0][0]);});
-  return chunks;
-}
-function forJob(loc,title){
-  var t=enActivityPhrase(loc||"",enLower(title||"")).text||(loc||"");
-  return t?" for the "+t:"";
-}
-// İşin adıyla aşama cümlesi. Aşama başlıkla aynıysa ("Cleaning" işinde "Cleaning" aşaması) eski biçim kalır:
-// "HFO TK 35 cleaning has been started", yoksa "Cleaning for the HFO TK 35 cleaning" olurdu
-// Aşama bir yerse ("Main Deck Ramp") iş eylemi yere bağlanır:
-// ilk cümle "Ramp Flat Bar welding on the Main Deck Ramp", sonrakiler "Welding on the Upper Deck Ramp"
-function stagePhrase(loc,title,text,first){
-  // 2.64: yazım hatası eylemi tanınmaz kılıyordu ("Dismountig renewing"); önce düzeltilir
-  title=enTypo(title);text=enTypo(text);
-  // 2.64: aşama adındaki adet bilgisi cümlede eylemin hemen arkasına konur: "Dismounting (2 pcs) for the …"
-  var pc=/^(.*\S)\s*\(([^)]*\d[^)]*)\)\s*$/.exec(String(text||""));
-  if(pc&&!/[(),]/.test(pc[1])){
-    var cnt=pc[2].replace(/(\d)\s*(pcs|pc|adet)\b/i,"$1 $2"),inner=stagePhrase(loc,title,pc[1],first);
-    if(inner&&inner.text){var hd=pc[1].trim(),i0=inner.text.toLowerCase().indexOf(hd.toLowerCase());
-      if(i0>=0){inner.text=inner.text.slice(0,i0+hd.length)+" ("+cnt+")"+inner.text.slice(i0+hd.length);return inner;}}
-  }
-  var t=enLower(title||"");
-  text=String(text||"").replace(/\bgas free\b/ig,function(m){return m.charAt(0)==="G"?"Gas freeing":"gas freeing";});   // 2.46
-  // 2.86: nesne adlı işte (boru, motor, piston …) iskele ve taşıma gibi yardımcı aşamalar nesneye yapılmaz; iş adı sona gelir:
-  // "Pipe transfer and scaffolding for the Scrubber New Drain Pipe installation", "Scrubber New Drain Pipe transfer and scaffolding" değil.
-  // Tank, güverte, kuyu gibi yer adlarında eski biçim kalır: "HFO TK 30 gas freeing", "Bilge Well Det-A marking"
-  if(first&&loc&&text&&!MINOR_RX.test(t)&&!/^transfer( to \w+)?$/i.test(String(text).trim())&&String(text).split(/\s*,\s*|\s+and\s+/).every(function(n){return MINOR_RX.test(n);})&&/scaffold|preparation|preperation|marking|protect|covering|masking/i.test(String(text))){
-    var lw=String(loc).replace(/\([^)]*\)/g," ").replace(/\bDet-\S+/gi," ").replace(/\b(no:?\s*\d+|\d+|fwd|aft|ps|stb|port|starboard|p|s|upper|lower)\b/gi," ").trim().split(/\s+/).pop()||"";
-    if(!/^(deck|decks|ramp|ramps|room|rooms|area|areas|hold|holds|tunnel|side|sides|station|top|bottom|space|spaces|compartment|platform|level|flat|alley|store|workshop|bay|tk|tank|tanks|well|wells|funnel|hull|shell|void|cofferdam|chest|chests|mast|bridge|wing|wings|deckhouse|accommodation)$/i.test(lw)){
-      var mp=enActivityPhrase("",enLower(String(text)));
-      if(mp.text){mp.text+=forJob(loc,title);return mp;}
-    }
-  }
-  // 2.61: "Preparation", "Protection", "Measurement" gibi etkinlik adları parça sayılmaz;
-  // "Preparation for the Bridge Wing Sunshade renewing" olur, "Preparation renewing" olmaz
-  var activity=/(tion|sion|ment|ance|ence|sis)$/i.test(String(text||"").trim());
-  // 2.64: "(2pcs)" gibi adet bilgisi eylemi gizlemesin: "Dismounting(2pcs)" eylemdir
-  var bare=String(text||"").replace(/\s*\([^)]*\)/g,"").trim();
-  if(text&&!activity&&!enStageIsAction(bare)&&enHasAction(t)){
-    // yer adıysa (deck, ramp, room …) "on the"; parça adıysa eylem parçaya bağlanır:
-    // "Sea water upper sea chest suction valve overhaul or renewing"
-    var place=/\b(deck|decks|ramp|ramps|room|rooms|area|areas|hold|tunnel|side|station|top|bottom|space|compartment|platform|level|flat|alley|store|workshop|bay)$/i.test(text.trim());
-    var ph=place?enActivityPhrase(first?(loc||""):"",t):enActivityPhrase("",enLower(text)+" "+t.replace(/^.*?\b(?=\S+$)/,"").trim());
-    if(!place){var acts=t.split(/\s+/).filter(function(w,i,a){return enIsAction(w)||/^(or|and)$/i.test(w)&&i>0&&enIsAction(a[i-1]);});ph=enActivityPhrase("",enLower(text)+" "+acts.join(" "));}
-    if(ph.text){if(place)ph.text+=" on the "+enPlaceCase(text);
-      // 2.64: işin ilk cümlesinde yer adı kaybolmasın: "Pad eye and pin renewing for the Stern Ramp Flap"
-      else if(first&&loc&&norm(ph.text).indexOf(norm(loc))<0)ph.text+=" for the "+loc;
-      return ph;}
-  }
-  return first?jobStagePhrase(loc,title,text):enActivityPhrase("",text);
-}
-function jobStagePhrase(loc,title,text){
-  if(!loc||norm(text)===norm(title||""))return enActivityPhrase(loc||"",text);
-  // 2.74: çok kelimeli aşama adı başlıkta aynen geçiyorsa başlık yazılır: "Scrubber Fwd(Ps) Tower saddle ring top up work", "Top up work for the … top up work" değil
-  var nt0=norm(text),nT0=norm(title||"");if(nt0.split(" ").length>=2&&nT0!==nt0&&!/\band\b|&|,/i.test(title||"")&&(" "+nT0+" ").indexOf(" "+nt0+" ")>=0)return enActivityPhrase(loc,enLower(title));
-  // 2.85: "yer + aşama" iskeleti: "STB Heeling Pump overhaul", "Overhaul for the STB Heeling Pump maintenance" değil.
-  // İş başlığı yalnız aşamada ve yerde geçmeyen bir nesne taşıyorsa eklenir: "Scrubber Aft(Stb) Tower welding for the crack repair"
-  var ph=enActivityPhrase(loc,enLower(text));
-  var GEN={works:1,work:1,steel:1,plate:1,plates:1,pipe:1,pipes:1,unit:1,units:1,belzona:1,application:1,section:1,upgrade:1,"new":1};
-  var parts=enLower(title||"").split(/\s+and\s+|\s+or\s+|\s*&\s*|\s*,\s*/).filter(Boolean),objs=[];
-  parts.forEach(function(p){var w=p.split(/\s+/);while(w.length&&enIsAction(w[w.length-1]))w.pop();w=w.filter(function(x){return !GEN[x.toLowerCase()];});if(w.length)objs.push(w.join(" "));});
-  var tw=(norm(text)+" "+norm(loc)).split(" ");
-  objs=objs.filter(function(o){return !norm(o).split(" ").every(function(x){return tw.indexOf(x)>=0;});});
-  if(ph.text&&objs.length)ph.text+=" for the "+enLower(title);
-  return ph;
-}
-function itemStageSentences(it,d,withLoc,mainKind){
-  var groups={tamam:[],devam:[],started:[]};
-  var total=it.entries.filter(function(e){return (e.name||"").trim();}).length;
-  var act=activeEntries(it,d);
-  // 2.64: aynı grupta kaynak bugün başladıysa o grubun bugün biten fitting aşaması yazılmaz:
-  // "Insert plate welding … has been started" yeterli, "plate fitting has been completed" eklenmez
-  var weldG={};act.forEach(function(e){if(e.status==="started"&&e.gname&&/weld/i.test(e.name))weldG[e.gname]=1;});
-  act=act.filter(function(e){return !(e.status==="tamam"&&e.gname&&weldG[e.gname]&&/fitting|fit-up|fit up/i.test(e.name));});
-  // 2.64: hazırlık ve taşıma gibi yardımcı aşamalar, aynı gün asıl bir iş de yazılıyorsa "completed" olarak yazılmaz
-  var major=act.filter(function(e){return !minorStage(e);}).length+(mainKind?1:0);
-  if(major)act=act.filter(function(e){return !(e.status==="tamam"&&minorStage(e));});
-  var out=[],locUsed=!withLoc,ovs=[];
-  act.forEach(function(e){var ov=it.id&&stageOverride(it.id,e.name);if(ov)ovs.push([e.status,ov]);else groups[e.status].push(stNorm(e.name));});
-  [["started","commenced"],["devam","ongoing"],["tamam","completed"]].forEach(function(pair){
-    var names=groups[pair[0]];
-    // 2.61: iş bittiği gün başlıkta zaten geçen aşama yazılmaz ("... and clearance measurement have been carried out. Clearance measurement …")
-    if(mainKind==="completed"){var nt=norm(it.title||"");names=names.filter(function(n){return nt.indexOf(norm(n))<0;});}
-    ovs.forEach(function(o){if(o[0]===pair[0]){out.push(ovSentence(o[1],pair[1]));locUsed=true;}});
-    if(!names.length)return;
-    if(mainKind===pair[1]&&names.length>=total)return;
-    var chunks=stageChunks(names),prev=null;
-    chunks.forEach(function(c){var grp=c[0],gi=c[1],one=c[2];
-      if(!grp.length)return;
-      var text;
-      // "and" içeren adlar yan yana gelirse aradakiler virgüle döner, yalnız sondakinden önce "and" kalır
-      if(grp.length>1&&grp.some(function(n){return /\band\b|&|,/i.test(n);})){
-        var bits=[];grp.forEach(function(n){enLower(n).split(/\s*,\s*|\s+and\s+|\s*&\s*/).forEach(function(x){if(x)bits.push(x);});});
-        text=bits.slice(0,-1).join(", ")+" and "+bits[bits.length-1];
-      }else text=mergeStageNames(grp);
-      // 2.30: işin adı ilk cümlede sona gelir: "Marking for the Steel Plate Under Accommodation renewing has been completed."
-      var ph=stagePhrase(it.job,it.title,text,!locUsed);
-      locUsed=true;
-      // tek eylemde toplanan adlar tek iş sayılır: "valve rocker and cylinder head dismounting has been completed"
-      var plural=one?ph.plural:(ph.plural||grp.length>1);
-      if(!ph.text)return;
-      // 2.75: aynı durumdaki ikinci grup ayrı cümle olmaz: "Blasting, repair, painting, pad eye and pin renewing have been completed."
-      var tst=gi===1||ph.test,loose=!/ (for|on) the /.test(ph.text);
-      if(prev&&loose&&prev.loose&&prev.tst===tst){
-        // 2.78: parçalar listede tutulur; sonuncunun önüne "and" gelir: "dismantling, connecting rod, big end bearing dismounting and cylinder liner renewing"
-        prev.parts.push(/^[A-Z](?![A-Z0-9])/.test(ph.text)?ph.text.charAt(0).toLowerCase()+ph.text.slice(1):ph.text);
-        var pp=prev.parts,lastP=pp[pp.length-1],head=pp.slice(0,-1).map(function(x){return x.replace(/ and (?!.* and )/,", ");});
-        var body=head.join(", ")+(/ and /.test(lastP)?", ":" and ")+lastP;
-        out[prev.i]=body+" "+enPhraseFor(pair[1],true,tst)+".";return;}
-      out.push(ph.text+" "+enPhraseFor(pair[1],plural,tst)+".");prev={i:out.length-1,parts:[ph.text],loose:loose,tst:tst};
-    });
-  });
-  return out;
-}
 var MINOR_RX=/\b(preparation|preperation|transfer|scaffolding|marking|manhole opening|gas freeing|gas free|protection|protecting|covering|masking)\b/i;
 function minorStage(e){return MINOR_RX.test(e.name||"")||MINOR_RX.test(e.gname||"")&&/preparation|preperation/i.test(e.gname||"");}
-// Genel başlıkla ("Maintenance", "Overhaul" …) başlık cümlesi kurulmaz, cümle aşamalardan kurulur
-var GENERAL_TITLE=/^(maintenance|service|overhaul|overhauls|repair|upgrade works|installation|survey and maintenance|inspection and maintenance|steel works|pipe works|works|modification|access|operation|unit overhauls)$/i;
-// Rapor aşaması olmayan işte aynı gün bundan çok aşama ilerlerse aşamalar sayılmaz, başlık cümlesi yazılır
-function autoLine(j,d){
-  if(isGeneralView(j))return "General views of the "+(j.loc||"area")+" are shown in the photos below.";
-  var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={};
-  if(kind==="planned")return limitSentences(j,d).join(" ");
-  function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
-  var act=activeEntries(it,d);
-  // 2.12: aşama sayısı ne olursa olsun aşamalar yazılır; sıra başladı, devam ediyor, tamamlandı
-  var general=GENERAL_TITLE.test((it.title||"").trim())||!(it.title||"").trim();
-  if(kind==="completed"&&act.length){
-    // 2.83: biten iş tek cümle: "HFO TK 34 cleaning has been completed." Kadir'in elle düzeltmelerinde "including …" ve aşama listeleri hep silinmişti
-    var ms=itemMainSentence(it,kind);
-    if(ms)add(ms);else itemStageSentences(it,d,false,kind).forEach(add);
-  }else if(kind==="completed"||kind==="waiting"||!act.length){
-    add(itemMainSentence(it,kind));
-  }else if(general){
-    conciseStages(itemStageSentences(it,d,true,"")).forEach(add);
-  }else{
-    // 2.30: aşama cümlesi varsa işin ayrıca "başladı / devam ediyor" cümlesi yazılmaz, iş adı aşama cümlesinde geçer
-    var st=conciseStages(itemStageSentences(it,d,true,""));
-    if(st.length)st.forEach(add);else add(itemMainSentence(it,kind));
-  }
-  limitSentences(j,d).forEach(add);
-  var out=enFix(parts.join(" "));
-  // 2.83: "Operation" başlıklı işte iş adı tekrarlanmaz: "Berthing alongside drydock has been completed."
-  if(/^operations?$/i.test((j.title||"").trim()))out=out.replace(new RegExp(" for the "+(j.loc||"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+" operations?","gi"),"");
-  return out;
-}
 /* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
 var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",raild:"rail",railes:"rails",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
 function enTypo(t){return String(t||"").replace(/[A-Za-z]+/g,function(w){var f=EN_TYPO[w.toLowerCase()];if(!f)return w;return w.charAt(0)===w.charAt(0).toUpperCase()?f.charAt(0).toUpperCase()+f.slice(1):f;});}
 function enFix(t){
   t=enTypo(t);
   // 2.75: kazan için doğru terim "light-up"
+  // 2.87: marka ve terimlerin doğru yazımı
+  t=t.replace(/\b(belzona|thordon|loctite|intermak)\b/g,cap1).replace(/\bsa ?(\d)/g,"Sa $1").replace(/\bo-ring/g,"O-ring").replace(/\bro-ro\b/g,"Ro-Ro");
   t=t.replace(/\b(F)ire up\b/g,"Light-up").replace(/\bfire up\b/g,"light-up").replace(/\balarms test\b/gi,function(m){return m.charAt(0)+"larm test";});
   return t.replace(/No:\s?(\d+(?:,\s?\d+)*(?:,?\s(?:and|&)\s\d+)?)/g,function(m,list){
     var n=list.split(/,\s?|\s(?:and|&)\s/).map(Number);if(n.length<3)return m;
@@ -1518,29 +1397,10 @@ function enFix(t){
 }
 // 2.18: Planlandı işaretli aşamalar yarınki plana yazılır: "PS Reduction Gear top cover dismounting will be started."
 function plannedStages(j,d){return jobStages(j).filter(function(s){return !s.locked&&stageAt(j.id,s.id,d).s==="plan";}).map(function(s){return stNorm(stageReportName(j,s));});}
-function autoPlan(j,d){
-  if(idleSince(j,d))return "";   // 2.39: ara verilen işe "yarın devam edecek" cümlesi yazılmaz
-  var pl=plannedStages(j,d);
-  if(pl.length){
-    var out=[],first=true;
-    if(dayEntry(j.id,d).tom==="bitecek"){var q=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(q.text){out.push(q.text+" will be completed.");first=false;}}
-    stageChunks(pl).forEach(function(c){
-      var grp=c[0],txt=mergeStageNames(grp),ph=stagePhrase(j.loc,jobTitle(j),txt,first);first=false;
-      if(ph.text)out.push(ph.text+" will be "+(c[1]?"carried out":"started")+".");
-    });
-    if(out.length)return out.join(" ");
-  }
-  var k=kindAt(j,d);
-  var ph=enActivityPhrase(j.loc||"",enLower(jobTitle(j)));if(!ph.text)return "";
-  var word=dayEntry(j.id,d).tom==="bitecek"?"completed":(k==="planned"?"started":"ongoing");
-  if(ph.test&&word!=="ongoing")word="carried out";
-  return ph.text+" will be "+word+".";
-}
-function reportLine(j,d){var y=dayEntry(j.id,d);return (y.rep||"").trim()||(y.crep||"").trim()||autoLine(j,d);}
 function planLine(j,d){if(idleSince(j,d))return "";var y=dayEntry(j.id,d);return (y.plan||"").trim()||(y.cplan||"").trim()||enFix(autoPlan(j,d));}
 function reportJobs(sid,d){return dayJobs(sid,d).filter(function(j){if(dayEntry(j.id,d).skip)return false;return !idleNow(j,d);});}
 // ara verilen iş yarınki plana yazılmaz
-function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&j._k!=="waiting"&&!idleSince(j,d);}
+function inPlan(j,d){return !isGeneralView(j)&&!j._only&&j._k!=="completed"&&(j._k!=="waiting"||planOverHold(j,d))&&!idleSince(j,d);}
 function dateRange(j,d){
   var a=firstActivity(j.id);if(!a||a>d)a=d;
   var b=doneOn(j,d)||d;
@@ -1576,7 +1436,7 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   dx.body+=dxPara(dxText("Total work: "+nw+KIND_ORDER.map(function(k){return "   •   "+KIND[k].en+": "+c[k];}).join(""),{sz:9,color:"475569"}),{spacingAfter:60});
   // 2.46: günün öne çıkanları
   var real=jobs.filter(function(j){return !isGeneralView(j);});
-  var nm=function(j){return j.loc+" "+enLower(jobTitle(j));};
+  var nm=function(j){return locInfo(j.loc).L+" "+actName(jobTitle(j));};
   var hi=[];
   var done=real.filter(function(j){return j._k==="completed";}),start=real.filter(function(j){return j._k==="commenced";});
   var held=real.filter(function(j){var h=holdInfo(j,d);return j._k==="waiting"&&h&&h.since===d;});
@@ -1585,7 +1445,8 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   if(start.length)hi.push({text:"Started today ("+start.length+"): "+start.map(nm).join(", ")+"."});
   if(held.length)hi.push({text:"Put on hold today ("+held.length+"): "+held.map(function(j){var w=holdInfo(j,d).why;return nm(j)+(w?" – waiting for "+w:"");}).join(", ")+"."});
   if(still.length){var by={};still.forEach(function(j){var w=(holdInfo(j,d)||{}).why||"other reasons";by[w]=(by[w]||0)+1;});
-    hi.push({text:"Still on hold ("+still.length+"): "+Object.keys(by).sort(function(a,b){return by[b]-by[a];}).map(function(w){return w+" "+by[w];}).join(", ")+"."});}
+    if(Object.keys(by).length===1&&by["other reasons"])hi.push({text:"Still on hold: "+still.length+" jobs."});   // 2.87: neden seçilmediyse sayı yeter
+    else hi.push({text:"Still on hold ("+still.length+"): "+Object.keys(by).sort(function(a,b){return by[b]-by[a];}).map(function(w){return w+" "+by[w];}).join(", ")+"."});}
   if(hi.length&&opt.hl)dx.body+=dxSectionTable("Highlights of the Day",hi);   // 2.48: isteğe bağlı
   dx.body+=dxHeading("Daily Progress Summary",{bdr:"EA7317",bookmark:A+"top"});
   var HB={b:true,color:"FFFFFF",sz:9};
@@ -1600,7 +1461,7 @@ function dxShipReport(dx,sid,d,photos,opt,first){
       return {runs:tgt?dxHyperlink(tgt,r):r};
     }
     function L(text,o,jc){var cell=tgt?{runs:dxHyperlink(tgt,dxText(text,Object.assign({noLink:true},o)))}:{text:text,o:o};if(jc)cell.jc=jc;return cell;}
-    rows.push([L(""+(i+1),{b:true,sz:9,color:tgt?"1D4ED8":"1A1A2E"},"center"),L(j.loc||"-",{sz:9}),L(jobTitle(j)||"-",{sz:9,color:tgt?"1D4ED8":"1A1A2E"}),
+    rows.push([L(""+(i+1),{b:true,sz:9,color:tgt?"1D4ED8":"1A1A2E"},"center"),L(locInfo(j.loc).L||"-",{sz:9}),L(enTypo(jobTitle(j))||"-",{sz:9,color:tgt?"1D4ED8":"1A1A2E"}),
       // 2.45: genel görünüm işlerinde durum, tarih ve yüzde yazılmaz
       isGeneralView(j)?L("",{sz:9}):statusCell(j),isGeneralView(j)?L("",{sz:9}):L(dateRange(j,d),{sz:9,color:"475569"}),isGeneralView(j)?L("",{sz:9}):L(progressAt(j,d)+"%",{b:true,sz:9},"center")]);
   });
@@ -1619,7 +1480,7 @@ function dxShipReport(dx,sid,d,photos,opt,first){
   if(remarks.length){
     dx.body+=dxHeading("Remarks",{bdr:"EA7317"});
     remarks.forEach(function(j){
-      dx.body+=dxPara(dxText([j.loc,jobTitle(j)].filter(Boolean).join(" – ")+": ",{b:true,sz:10})+dxText(remarkAt(j.id,d).split("\n").map(function(x){return x.trim();}).filter(Boolean).join(" "),{sz:10}),{spacingAfter:60});
+      dx.body+=dxPara(dxText([locInfo(j.loc).L,enTypo(jobTitle(j))].filter(Boolean).join(" – ")+": ",{b:true,sz:10})+dxText(remarkAt(j.id,d).split("\n").map(function(x){return x.trim();}).filter(Boolean).join(" "),{sz:10}),{spacingAfter:60});
     });
   }
   var firstPh=true;
@@ -1638,13 +1499,13 @@ function dxShipReport(dx,sid,d,photos,opt,first){
     if(withSt.length){
       dx.body+=dxHeading("Stage Progress Record",{bdr:"EA7317",pageBreak:true});
       withSt.forEach(function(j){
-        dx.body+=dxPara(dxText((jobs.indexOf(j)+1)+". "+[j.loc,jobTitle(j)].filter(Boolean).join(" – "),{b:true,sz:10}),{spacingBefore:120,spacingAfter:60,keepNext:true});
+        dx.body+=dxPara(dxText((jobs.indexOf(j)+1)+". "+[locInfo(j.loc).L,enTypo(jobTitle(j))].filter(Boolean).join(" – "),{b:true,sz:10}),{spacingBefore:120,spacingAfter:60,keepNext:true});
         var r=[["Stage","Status","Started","Completed"].map(function(t){return {text:t,o:HB,shd:"0B1F33"};})];
         reportEntries(j,d).forEach(function(g){   // yalnızca genel aşamalar
           var start="",done="";
           g.ids.forEach(function(id){var x=stageDates(j,id,d);if(x.start&&(!start||x.start<start))start=x.start;if(x.done>done)done=x.done;});
           if(g.status!=="tamam")done="";
-          r.push([{text:g.name,o:{sz:9}},{text:EN_STAGE[g.status],o:{sz:9}},{text:start?fmtDayMonEN(start):"-",o:{sz:9}},{text:done?fmtDayMonEN(done):"-",o:{sz:9}}]);
+          r.push([{text:enTypo(stNorm(g.name)),o:{sz:9}},{text:EN_STAGE[g.status],o:{sz:9}},{text:start?fmtDayMonEN(start):"-",o:{sz:9}},{text:done?fmtDayMonEN(done):"-",o:{sz:9}}]);
         });
         dx.body+=dxTable(r,[5600,1666,1300,1300],{cantSplit:true});
       });
@@ -1676,32 +1537,417 @@ function stNorm(n){
   return String(n||"").trim().replace(/([A-Za-z])\(/g,"$1 (").replace(/\((\d+)\s*(pcs|pc|adet)\)/gi,function(m,k){return "("+k+(k==="1"?" pc)":" pcs)");});
 }
 
-/* 2.83: kısa rapor. Kadir'in 31 elle düzeltmesinden çıkan kurallar:
-   - Bugün başlayan aşama varsa, süren aşamaların listesi yazılmaz (yeni olan öne çıkar).
-   - "carried out" ölçüm ve test cümleleri, başka cümle varsa yazılmaz.
-   - İlk cümleden sonra üç ve daha fazla kalemlik liste yazılmaz.
-   - Marking, başka kalem varsa listeden çıkar.
-   - Bir iş için en çok iki cümle. */
-function conciseStages(list){
-  list=list.map(function(x){return enFix(x).replace(/^([^,]*?dismounting) and ((?:[a-z]+ )?(?:blasting|painting|repair|cleaning|welding|cutting|overhaul|grinding)\b.*) (have) been completed\.$/i,function(m,a,b){return b.charAt(0).toUpperCase()+b.slice(1)+" has been completed.";});});
-  if(list.length<=1)return list;
-  var out=list.map(function(x){
-    // marking listeden düşer: "Marking, manhole opening and gas freeing have been completed." → "Manhole opening and gas freeing have been completed."
-    var y=x.replace(/^Marking(?:, | and )(.+)$/,function(m,rest){return rest.charAt(0).toUpperCase()+rest.slice(1);}).replace(/, marking(?= and | (?:has|have|is|are) )/i,"").replace(/ and marking(?= (?:has|have|is|are) )/i,"");
-    if(y!==x&&/^[^,]+ and [^,]+ (has|have) been/.test(y)===false)y=y.replace(/ have been /," has been ").replace(/ are /," is ");
-    // tek kalem kaldıysa fiil tekil olur
-    if(!/,| and /.test(y.replace(/ for the .*$/,"").replace(/ (has|have|is|are) .*/,"")))y=y.replace(/ have been /," has been ").replace(/ are (ongoing|in progress)/," is $1");
-    return y;
-  }).filter(function(x,i){return !/^Marking (has|have) been completed\.$/.test(x)&&!(i>0&&/^[^,]*dismounting(?: \([^)]*\))? (has|have) been completed\.$/i.test(x));});
-  var first=out[0],rest=out.slice(1);
-  var started=out.some(function(x){return / (has|have) been started\.$/.test(x);});
-  rest=rest.filter(function(x){
-    if(started&&/ (is|are) (ongoing|in progress)\.$/.test(x))return false;
-    if(/ (has|have) been carried out\.$/.test(x))return false;
-    var items=x.replace(/ (has|have|is|are) .*$/,"").split(/, | and /).length;
-    return items<3;
+/* ============================ Rapor cümlesi (2.87) ============================
+   Üç adım:
+   1) pickMarks  : hangi aşamalar yazılacak
+   2) listPhrase : aşama adları tek ifadeye dönüşür
+   3) markLines  : ifadeye "has been started / is ongoing / has been completed" eklenir
+   Değişmez kural: bugün "Başladı" ya da "Devam ediyor" işaretlenen aşama her zaman cümlededir.
+   Kısaltma yalnız önceki günlerden süren ve bugün biten aşamalarda yapılır. */
+
+/* ---------- 1) Seçim ---------- */
+function isDis(e){return /\b(dismounting|dismantling|disassembly|dismountig)\b/i.test(e.name||"");}
+// Kendinden sonraki işin ön koşulu olan aşamalar: sonraki iş yazılıyorsa bunlar zaten anlaşılır
+function isPre(e){return isDis(e)||/\b(removal|removing|opening|draining|access|arrangement|retraction)$/i.test(noPar(e.name));}
+function isMount(e){return /\b(mounting|reassembly|installation|fitting|assembly|refitting)\b/i.test(e.name||"")&&!isDis(e);}
+// Döner: {S:başlayan, O:süren, D:biten, omit:bugün işaretlenip yazılmayan}
+function pickMarks(it,d,kind,full){
+  var act=activeEntries(it,d);if(!act.length)return null;
+  var run=act.filter(function(e){return e.status!=="tamam";}),done=act.filter(function(e){return e.status==="tamam";});
+  var S,O,D;
+  if(full){S=run.filter(function(e){return e.status==="started";});O=run.filter(function(e){return e.status!=="started";});D=done;}
+  else{
+    var fresh=run.filter(function(e){return e.today;}),nw=fresh.filter(function(e){return e.status==="started"||e.first===d;});
+    // önceki günlerden sürenler, bugün yeni başlayan bir aşama varsa yazılmaz; bugün yeniden işaretlenen yazılır
+    var keep=run.filter(function(e){return e.today||!nw.length;});
+    S=keep.filter(function(e){return e.status==="started";});O=keep.filter(function(e){return e.status!=="started";});
+    var major=act.some(function(e){return !minorStage(e);});
+    // 2.64: aynı grupta kaynak bugün başladıysa, bugün biten fitting ayrıca yazılmaz
+    var weldG={};S.forEach(function(e){if(e.gname&&/weld/i.test(e.name))weldG[e.gname]=1;});
+    D=done.filter(function(e){return !(major&&minorStage(e))&&!(e.gname&&weldG[e.gname]&&/fitting|fit-up|fit up/i.test(e.name));});
+    var last=nw.length?Math.max.apply(null,nw.map(function(e){return e.idx;})):-1;
+    if(nw.length){
+      // sıradaki aşama bugün başladıysa ondan önce biten hazırlık, sökme ve ölçümler anlaşılır; sonrasındakiler yazılır.
+      // İş bugün başladıysa ya da öncekiler ikiden çoksa yalnız başlayan aşama kalır
+      var before=D.filter(function(e){return e.idx<last&&!isTestAct(actName(e.name));}),core=before.filter(function(e){return !isPre(e);});
+      if(kind==="commenced"||core.length>2)before=[];
+      D=before.concat(D.filter(function(e){return e.idx>last;}));
+    }
+    var fit=D.some(isMount);
+    D=D.filter(function(e){
+      if(!isPre(e)||fit&&/dismount|dismantl|disassembl|remov/i.test(e.name))return true;   // söküm ve montaj aynı gün bittiyse ikisi de yazılır
+      var next=function(x){return x!==e&&x.idx>e.idx&&!isPre(x)&&!minorStage(x);};
+      return !(last>e.idx||D.some(next)||isDis(e)&&keep.some(function(x){return next(x)&&!isMount(x);}));
+    });
+    // markalama, yanında başka bir aşama yazılıyorsa listeden düşer
+    var mk=function(e){return !/^marking$/i.test(e.name.trim());};
+    if(S.concat(O,D).some(mk)){D=D.filter(mk);O=O.filter(function(e){return e.today||mk(e);});}
+  }
+  var used=S.concat(O,D);
+  return {S:S,O:O,D:D,omit:act.filter(function(e){return e.today&&used.indexOf(e)<0;})};
+}
+
+/* ---------- 2) İfade ---------- */
+// Aşama adının cümledeki hâli: iki geminin listesinde farklı yazılmış aynı iş raporda aynı terimle geçer
+var ACT_FIX=[
+  [/\bgas free\b/g,"gas freeing"],[/^(.*\b(?:1st|2nd|3rd|first|second|third|final|last) coat)(?: paint)?$/,"$1 painting"],[/\blast coat painting$/,"final coat painting"],
+  [/\banti-skid paint$/,"anti-skid painting"],[/\bsludge disposing$/,"sludge removal"],[/\b(insulation|gasket) removing$/,"$1 removal"],
+  [/^(sensor and )?fluorescent removing$/,"$1fluorescent lamp removal"],[/^fluorescent and cable protecting$/,"fluorescent lamp and cable protection"],[/^protecting$/,"protection"],
+  [/^removal of (.+)$/,"$1 removal"],[/^lowering anchor and ranging chain$/,"anchor lowering and chain ranging"],[/^heaving up and stowing of anchor and chain$/,"heaving up and stowing"],
+  [/\b(blasting) (SA ?\d(?:\.\d)?)$/i,"$2 $1"],[/\bmontage$/,"mounting"]];
+function actName(n){
+  var t=enLower(enTypo(stNorm(n)));
+  ACT_FIX.forEach(function(f){t=t.replace(f[0],f[1]);});
+  return t.replace(/\bno([:.])\s?(\d)/g,"No$1$2").trim();
+}
+function lowEn(s){return String(s||"").toLowerCase().replace(/\s+/g," ").trim();}   // norm Türkçe küçültür: "Internal" → "ınternal"
+function wsing(w){w=String(w||"").toLowerCase().replace(/[(),]/g,"");return w.length>4&&/(ch|sh|x|ss)es$/.test(w)?w.slice(0,-2):w.length>3&&/[^s]s$/.test(w)?w.slice(0,-1):w;}
+function noPar(t){return String(t||"").replace(/\s*\([^)]*\)/g,"").trim();}
+function isAct(t){
+  t=noPar(t);if(!t)return false;
+  return /(tion|sion|ment|ance|ence|sis)s?$/i.test(t)||/\b(lock wiring|top up|test run|ndt|light-up|fire up|withdrawal|pushing back|insulation)$/i.test(t)||enStageIsAction(t);
+}
+function isTestAct(t){
+  var is=function(p){var c=p.split(EN_PREP)[0].trim(),h=enHeadWord(c);return /\b(test run|ndt)$/i.test(c)||EN_SELF_NOUN.test(h)&&!/^works?$/i.test(h);};
+  var p=noPar(t).split(/\s+and\s+|\s*,\s*/).filter(Boolean);
+  return !!p.length&&is(p[p.length-1])&&p.every(function(x){return is(x)||!enIsAction(enHeadWord(x.split(EN_PREP)[0]));});   // "patch and plug vacuum test" tek test, "grinding and NDT" değil
+}
+var PROC=/^(partial|final|initial|temporary|full|complete|general|internal|external|visual|manual|mechanical|high|pressure|pre|1st|2nd|3rd|first|second|third|coat|area|surface|solvent|steam|gas|sa|\d\S*|underwater|topside|anti-skid|hand|edge|new|old)$/i;
+var PROC_TEST=/^(clearance|hose|leak|air|function|load|flow|hydrostatic|vacuum|pressure|tightness|dye|penetrant|ut|non-destructive|performance|final|initial|\d\S*)$/i;
+// Kendi nesnesi olmayan eylem: "mounting", "transfer to workshop", "1st coat painting", "hose test"
+function coreWords(t){return noPar(t).split(EN_PREP)[0].trim().split(/\s+/).filter(Boolean);}
+function bareAct(t){
+  var w=coreWords(t);if(!w.length)return false;
+  var last=w.pop();if(/^(up|back|down)$/i.test(last)&&w.length)last=w.pop();
+  var rx=EN_SELF_NOUN.test(last)?PROC_TEST:PROC;
+  return w.every(function(x){return rx.test(x)||enIsAction(x);});
+}
+// Eylemin nesnesi: "old valve dismounting" → ["valve"]
+function actObj(t){
+  var w=coreWords(t);if(!w.length)return [];
+  if(/^(up|back|down)$/i.test(w[w.length-1]))w.pop();
+  var tst=EN_SELF_NOUN.test(w[w.length-1]||"");
+  while(w.length&&(enIsAction(w[w.length-1])||/^top$/i.test(w[w.length-1])))w.pop();
+  return w.filter(function(x){return !(tst?PROC_TEST:PROC).test(x);});
+}
+var GEN_OBJ={work:1,steel:1,plate:1,pipe:1,unit:1,belzona:1,section:1,upgrade:1,system:1,"new":1,old:1};
+function titleParts(title){
+  return actName(title).split(/\s+and\s+|\s+or\s+|\s*&\s*|\s*,\s*/).filter(Boolean).map(function(p){return {t:p,obj:actObj(p)};});
+}
+// Aynı yerde kaç iş var? Tek işse aşamanın hangi işe ait olduğu bellidir, "for the …" gerekmez
+function locJobs(loc){
+  var ix=index();if(!ix.locN){ix.locN={};SHIPS.forEach(function(s){var c={};(ix.bySid[s]||[]).forEach(function(j){if(j.autoGone||isGeneralView(j))return;var k=norm(j.loc);c[k]=(c[k]||0)+1;if(c[k]>(ix.locN[k]||0))ix.locN[k]=c[k];});});}
+  return ix.locN[norm(loc)]||0;
+}
+var LOC_PLACE=/^(deck|decks|room|rooms|area|areas|hold|holds|tunnel|space|spaces|compartment|platform|alley|store|bay)$/i;
+var LOC_MACHINE=/^(PME|SME|ME|AE|DG(\s?No)?[:.]?\s?\d?)$/i;
+// "Bilge Well Det-A (VS-5 MD PS)" → asıl ad "Bilge Well", tanıtıcı "Det-A (VS-5 MD PS)"
+function locInfo(loc){
+  var L=stNorm(enTypo(loc||"")).replace(/(\S)\(/g,"$1 (").replace(/\s+/g," ").trim(),base=L,suf="",m;
+  while((m=/^(.*\S)\s+(\([^()]*\)|Det-\S+|No[:.]?\s?\d[\d,-]*|\d+[A-Z]?|Fwd|Aft|Mid|PS|STB|Ps|Stb)$/.exec(base))){suf=m[2]+(suf?" "+suf:"");base=m[1];}
+  return {L:L,base:base,suf:suf,w:base.split(" ")};
+}
+// Yer ile aşama aynı kelimeyi taşıyorsa bir kez yazılır
+function attachLoc(I,act){
+  // "Funnel" + "tool box transfer to funnel" → "Funnel tool box transfer"
+  if(act.toLowerCase().slice(-I.L.length-4)===" to "+I.L.toLowerCase())act=act.slice(0,-I.L.length-4);
+  var a=act.split(" "),lw=I.w,n,i,ok;
+  var cnt=/\((\d+)[^)]*\)/.exec(act),lc=/^\((\d+) pcs?\)$/.exec(I.suf);
+  if(cnt&&lc)I=Object.assign({},I,{L:I.base,suf:""});
+  if(/\(1 (pcs?|piston)\)/i.test(act)){act=act.replace(/\s*\(1 [^)]*\)/,"");a=act.split(" ");}
+  // Yer adı iki ekipmanı sayıyorsa ("Harbour and Exhaust Gas Boilers") ve aşama birini anıyorsa yalnız o yazılır
+  var two=/^(.+) and (.+)$/.exec(I.L);
+  if(two){
+    var A=two[1].split(" "),B=two[2].split(" "),noun=wsing(B[B.length-1]),own=/[^s]s$/i.test(A[A.length-1]);
+    if(own){   // "Anchors and Anchor Chains" + "chain measurement" → "Anchor Chains measurement"
+      if(wsing(a[0])===noun&&a.length>1&&!/^and$/i.test(a[1]))return two[2]+" "+a.slice(1).join(" ");
+      if(wsing(a[0])===wsing(A[A.length-1])&&a.length>1&&!/^and$/i.test(a[1])&&wsing(a[1])!==noun)return two[1]+" "+a.slice(1).join(" ");
+    }else for(i=1;i<Math.min(a.length,5);i++)if(wsing(a[i])===noun&&!enIsAction(a[i-1])&&!/^(and|of|to|old|new)$/i.test(a[i-1]))return cap1(act);
+  }
+  for(n=Math.min(lw.length,a.length-1);n>0;n--){
+    for(ok=true,i=0;i<n&&ok;i++)ok=wsing(lw[lw.length-n+i])===wsing(a[i]);
+    if(!ok)continue;
+    if(/^(and|&)$/i.test(a[n])&&!I.suf&&!/,$/.test(a[n-1]))return I.L+" "+a.slice(n).join(" ");   // "PS Fwd Shaft Coupling" + "coupling and oil pipe dismounting"
+    if(/^(and|&|or)$/i.test(a[n])||/,$/.test(a[n-1]))break;
+    var rest=a.slice(n).join(" "),pl=lw[lw.length-1].toLowerCase()!==a[n-1].toLowerCase()&&/s$/i.test(lw[lw.length-1]);
+    // "Harbour and Exhaust Gas Boilers" + "boiler valves dismounting" → "Harbour and Exhaust Gas Boiler valves dismounting"
+    if(pl&&!bareAct(rest))return lw.slice(0,-1).concat([lw[lw.length-1].replace(/(ch|sh|x|ss)es$/i,"$1").replace(/([^s])s$/i,"$1")]).join(" ")+(I.suf&&!/pcs?\)$/.test(I.suf)?" "+I.suf:"")+" "+rest;
+    return I.L+" "+rest;
+  }
+  // "PS Aft Seal Box" + "seal bonding" → "PS Aft Seal bonding"; "PS Aft Shaft Coupling" + "shaft pulling" → "PS Aft Shaft pulling"
+  var c=/^(.*\b(Seal|Shaft)) (?:Box|Coupling)$/i.exec(I.L);
+  if(c){
+    var p=/^(aft|fwd)$/i.test(a[0])&&new RegExp("\\b"+a[0]+"\\b","i").test(c[1])?1:0;
+    if(wsing(a[p])===c[2].toLowerCase()&&a.length>p+1&&!/^(and|&|or)$/i.test(a[p+1]))return c[1]+" "+a.slice(p+1).join(" ");
+  }
+  // "FWG SW Inlet Pipe" + "old pipe dismounting" → "Old FWG SW Inlet Pipe dismounting"
+  if(/^(old|new)$/i.test(a[0])&&a.length>2&&wsing(a[1])===wsing(lw[lw.length-1])&&bareAct(a.slice(2).join(" "))&&!/^(old|new)$/i.test(lw[0]))
+    return a[0].charAt(0).toUpperCase()+a[0].slice(1).toLowerCase()+" "+I.L+" "+a.slice(2).join(" ");
+  if(/^Hull\b/i.test(I.L)&&/^hull$/i.test(a[0])&&a.length>1)return I.L+" "+a.slice(1).join(" ");
+  return I.L+" "+act;
+}
+// "No:1, 2, 3 … and 9 units" → "No:1 to 9 units"
+function noRange(t){
+  return t.replace(/\bno([:.])\s?(\d+(?:,\s?\d+)*,?\s(?:and|&)\s\d+)/gi,function(m,s,list){
+    var n=list.split(/,?\s(?:and|&)\s|,\s?/).map(Number);if(n.length<3)return "No"+s+list;
+    for(var i=1;i<n.length;i++)if(n[i]!==n[i-1]+1)return "No"+s+list;
+    return "No"+s+n[0]+" to "+n[n.length-1];
   });
-  return [first].concat(rest).slice(0,2);
+}
+// Ortak baş bir kez yazılır: "exhaust gas boiler closing" + "exhaust gas boiler valve mounting" → "… closing and valve mounting"
+var PRE_END=/^(deck|tank|tk|boiler|pump|ramp|room|engine|coupling|box|tower|duct|area|tunnel|well|pipe|valve|piston|cylinder|cooler|motor|damper|cover|plate|bar|grating|door|gun|line|rudder|seal|shaft|hose|flange|station|chest)s?$/i;
+function sharePrefix(list){ // list: [{t, last}]; last: birleşik parçanın son aşamasının tam adı
+  var out=[],prev=null;
+  list.forEach(function(o){
+    var p=o.t,w=p.split(" "),n=0;
+    if(/\band\b|,|&/.test(p)){out.push(p);prev=o.last?o.last.split(" "):null;return;}
+    if(prev){
+      while(n<prev.length-1&&n<w.length-1&&prev[n]===w[n])n++;
+      if(n&&!PRE_END.test(w[n-1]))n=0;
+      var r1=prev.slice(n).join(" "),r2=w.slice(n).join(" ");
+      if(n>0&&(bareAct(r1)||n>1&&!bareAct(r2))){out.push(r2);prev=w;return;}
+    }
+    out.push(p);prev=w;
+  });
+  return out;
+}
+// Aynı eylem: "valve rocker dismounting" + "cylinder head dismounting" → "valve rocker and cylinder head dismounting";
+// başları da ortaksa: "upper deck pipe fitting" + "upper deck teflon fitting" → "upper deck pipe and teflon fitting"
+function mergeSame(g){
+  var h=g.map(function(x){return x.split(" ").slice(0,-1);}),n=0,min=Math.min.apply(null,h.map(function(x){return x.length;}));
+  while(n<min-1&&h.every(function(x){return x[n]===h[0][n];}))n++;
+  if(!n||!PRE_END.test(h[0][n-1]))return mergeStageNames(g);
+  return h[0].slice(0,n).join(" ")+" "+enList(h.map(function(x){return x.slice(n).join(" ");}))+" "+g[0].split(" ").pop();
+}
+// "blasting and painting" iki iştir, listede ayrılır; "gasket and O-ring renewing" tek iştir, bölünmez
+function splitActs(x){
+  var m=/^(.*?) and (.*)$/.exec(noPar(x)===x?x:"");
+  return m&&enIsAction(enHeadWord(m[1].split(/\s*,\s*/).pop()))?m[1].split(/\s*,\s*/).concat(splitActs(m[2])):[x];
+}
+// Parçaları birleştirir. Ortadaki parçada "and" kalıyorsa sondakinden önce virgül de konur
+// (yerAnd: ilk parçadaki "and" yer adına ait, sayılmaz)
+function commaAnd(p,yerAnd){
+  if(p.length<2)return p[0]||"";
+  var last=p[p.length-1],head=p.slice(0,-1),mid=head.some(function(x,i){return (i||!yerAnd)&&/ and /.test(noPar(x));});
+  return head.join(", ")+(mid?", and ":/ and /.test(noPar(last))?", ":" and ")+last;
+}
+// Fiil çoğul mu? Edattan sonrası sayılmaz: "sling and chain block rigging for shaft alignment" tek iştir
+function plurAct(t){
+  var p=noPar(t).split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(Boolean),a=p.filter(function(x){
+    var c=x.split(EN_PREP)[0].replace(/\s+\S+wards$/i,"");
+    return enIsAction(enHeadWord(c))||/ to /.test(x)&&enIsAction(enHeadWord(x));}).length,last=enHeadWord((p[p.length-1]||"").split(EN_PREP)[0]);
+  return a>1||!a&&p.length>1||enIsPluralWord(last);
+}
+// Eylem listesi → {parts:[…]}: numaralı üniteler ve aynı eylemle bitenler tek parçada toplanır
+function actParts(names){
+  if(names.length>1)names=names.reduce(function(o,n){return o.concat(splitActs(n));},[]);
+  var low=collapseNumbered(names).map(noRange),by={},used={},out=[];
+  // "sensor mounting, mounting, piston pin mounting" → yalın olan başa: "mounting, sensor and piston pin mounting"
+  low.slice().forEach(function(n){
+    if(n.indexOf(" ")>=0||!enIsAction(n))return;
+    var i=low.indexOf(n),f=low.findIndex(function(x){return x!==n&&x.slice(-n.length-1)===" "+n;});
+    if(f>=0&&f<i){low.splice(i,1);low.splice(f,0,n);}
+  });
+  low.forEach(function(n){var k=enHeadWord(noPar(n)).toLowerCase();if(n.indexOf(" ")<0)k="·"+k;(by[k]=by[k]||[]).push(n);});
+  low.forEach(function(n,i){
+    if(used[i])return;
+    var k=enHeadWord(noPar(n)).toLowerCase(),g=by[(n.indexOf(" ")<0?"·":"")+k];
+    if(g.length>1&&enIsAction(k)&&!g.some(function(x){return /\band\b|&|,|\(/i.test(x)||x.split(" ").length<2||EN_PREP.test(x);})){
+      low.forEach(function(x,q){if(g.indexOf(x)>=0)used[q]=1;});
+      out.push({t:mergeSame(g),one:true,last:g[g.length-1]});
+    }else out.push({t:n,one:false});
+  });
+  var plain=sharePrefix(out);
+  return out.map(function(o,i){return {t:plain[i],one:o.one};});
+}
+function cap1(t){return t.charAt(0).toLocaleUpperCase("en")+t.slice(1);}
+var PLACE_STAGE=/\b(deck|decks|ramp|ramps|room|rooms|area|areas|hold|tunnel|side|station|top|bottom|space|compartment|platform|level|flat|alley|store|workshop|bay)$/i;
+// Aşama adları listesi → {text,plural,test}. first: cümlede yer adı yazılır
+function listPhrase(loc,title,names,first){
+  names=names.map(actName).filter(Boolean);if(!names.length)return {text:"",plural:false,test:false};
+  var T=enLower(enTypo(title||"")),I=locInfo(loc),TP=titleParts(title),tAct=enHasAction(T);
+  // Aşama bir eylem değil de yer ya da parça adıysa ("Main Deck Ramp", "Fire Pump Suction Valve") eylemi işin adı verir
+  var kind=function(n){return !tAct||isAct(n)?"act":PLACE_STAGE.test(noPar(n))?"place":"obj";};
+  var acts=names.filter(function(n){return kind(n)==="act";}),places=names.filter(function(n){return kind(n)==="place";}),objs=names.filter(function(n){return kind(n)==="obj";});
+  if(places.length){
+    var ph=enActivityPhrase(first?I.L:"",T);ph.text+=" on the "+enList(places.map(enPlaceCase));
+    if(acts.length||objs.length){var x=listPhrase(loc,title,acts.concat(objs),false);ph.text+=" and "+x.text.charAt(0).toLowerCase()+x.text.slice(1);ph.plural=true;}
+    return ph;
+  }
+  if(objs.length&&!acts.length){
+    // "new liner" → yeni parça takılır
+    if(/^(service|maintenance|overhaul|inspection)/i.test(T)&&objs.every(function(o){return /^new /.test(o);}))return listPhrase(loc,title,objs.map(function(o){return o+" installation";}),first);
+    var verbs=T.split(/\s+/).filter(function(w,i,a){return enIsAction(w)||/^(or|and)$/i.test(w)&&i>0&&enIsAction(a[i-1]);}).join(" ");
+    var o=enList(noRange(collapseNumbered(objs).join("\u0003")).split("\u0003")),tx=cap1(o+" "+verbs);
+    // "Fire pump suction valve overhaul": aşama zaten "… Valves" işinin bir valfi, yer tekrar edilmez
+    var same=objs.every(function(q){var h=noPar(q).split(" ");return wsing(h[h.length-1])===wsing(I.w[I.w.length-1])||/^(valve|flap)$/.test(wsing(h[h.length-1]))&&/valves?$/i.test(I.base);});
+    if(first&&I.L&&!same)tx+=" for the "+I.L;
+    return {text:tx,plural:objs.length>1||/\b(and|or)\b/.test(verbs)&&/ and /.test(verbs),test:false};
+  }
+  if(objs.length)acts=names;
+  var test=acts.every(isTestAct),op=/^operations?$/i.test(T);
+  if(first&&I.L&&!op){
+    var bases=acts.map(function(n){return n;}),tObj=TP.filter(function(p){return p.obj.length;}),done=false;
+    // Yardımcı aşama nesneye yapılmaz: "Scaffolding for the Bow Thruster Electric Motor maintenance"
+    var allMinor=bases.every(function(n){return n.split(/\s+and\s+|\s*,\s*/).every(function(x){return MINOR_RX.test(x);});})&&bases.some(function(n){return bareAct(n)&&/scaffold|preparation|marking|protect|covering|masking/i.test(n);});
+    if(allMinor&&!MINOR_RX.test(T)&&!locIsPlace(I)&&!bases.some(function(n){return lowEn(n)===lowEn(title);})){
+      var mp=actParts(bases);
+      return {text:cap1(commaAnd(mp.map(function(x){return x.t;})))+jobTail(loc,title),plural:mp.length>1||plurAct(mp[0].t),test:false};
+    }
+    // İşin adı aşamayla bitiyorsa işin tam adı yazılır: "camshaft section rework", "attached oil pump overhaul"
+    bases=bases.map(function(n){
+      if(done)return n;
+      var p=TP.filter(function(q){return q.t!==n&&q.t.slice(-n.length-1)===" "+n;})[0];
+      if(p&&bareAct(n)&&lowEn(I.L).indexOf(lowEn(p.t.slice(0,-n.length)))<0){done=true;return p.t;}
+      return n;
+    });
+    // "old valve dismounting" + "Quick Closing Fuel Inlet Valve Renewing" → "old quick closing fuel inlet valve dismounting"
+    if(!done&&tObj.length)bases=bases.map(function(n){
+      if(done)return n;
+      var ob=actObj(n);if(!ob.length)return n;
+      var hit=tObj.filter(function(p){var h=wsing(p.obj[p.obj.length-1]);return p.obj.length>1&&wsing(ob[0])===h&&!GEN_OBJ[h];})[0];
+      if(!hit)return n;
+      done=true;return n.replace(ob[0],hit.obj.slice(0,-1).join(" ")+" "+ob[0]);
+    });
+    // Yer ya da ana makine: eylem işin nesnesine yapılır: "Decks steel plate cutting", "SME attached oil pump mounting"
+    var tail=I.w[I.w.length-1],plc=LOC_PLACE.test(tail),mac=LOC_MACHINE.test(I.L);
+    if(!done&&tObj.length&&!/\bcrack\b/i.test(T)){
+      var ob0=tObj[0].obj,fab=/^(cutting|welding|grinding|drilling|machining|fabrication|fitting)$/i,all=lowEn(bases.join(" ")+" "+I.L).split(" ").map(wsing);
+      if(!ob0.every(function(x){return all.indexOf(wsing(x))>=0;}))bases=bases.map(function(n){
+        if(done||!bareAct(n)||isTestAct(n))return n;
+        var hw=enHeadWord(noPar(n).split(EN_PREP)[0]);
+        if(mac&&!ob0.every(function(x){return GEN_OBJ[wsing(x)];})||plc&&/^(cutting|welding|grinding|fitting|installation|renewing|mounting|dismounting|removal)$/i.test(hw)||!plc&&!mac&&fab.test(hw)&&!ob0.some(function(x){return GEN_OBJ[wsing(x)];})){done=true;return ob0.join(" ")+" "+n;}
+        return n;
+      });
+    }
+    var P=actParts(bases),txt=P.map(function(x){return x.t;});
+    var raw0=txt[0];txt[0]=attachLoc(I,raw0);
+    // yer adındaki "and" listedekiyle karışmasın
+    var text=commaAnd(txt,!/ and /.test(noPar(raw0))),plural=P.length>1||!P[0].one&&plurAct(P[0].t);
+    // Hangi işe ait olduğu belli değilse işin adı eklenir: "Fan Flap mounting for the gasket renewing"
+    if(!done&&tObj.length){
+      var have=lowEn(text).split(" ").map(wsing),miss=tObj.filter(function(p){
+        if(p.obj.every(function(x){return GEN_OBJ[wsing(x)];}))return false;
+        return have.indexOf(wsing(p.obj[p.obj.length-1]))<0&&!p.obj.every(function(x){return have.indexOf(wsing(x))>=0;});
+      });
+      // aynı yerde tek iş varsa yalnız "mounting" gibi neye ait olduğu belirsiz aşamada yazılır
+      var vague=bases.some(function(n){return bareAct(n)&&/^(mounting|dismounting|installation|transfer|reassembly|disassembly|assembly|opening|closing|fitting|removal)$/i.test(enHeadWord(noPar(n).split(EN_PREP)[0]));});
+      if(miss.length&&(locJobs(loc)>1||vague))
+        text+=" for the "+(TP.every(function(p){return enIsAction(enHeadWord(p.t));})?enList(miss.map(function(p){return p.t;})):T);
+    }
+    return {text:text,plural:plural,test:test};
+  }
+  var Q=actParts(acts);
+  return {text:cap1(commaAnd(Q.map(function(x){return x.t;}))),plural:Q.length>1||!Q[0].one&&plurAct(Q[0].t),test:test};
+}
+function locIsPlace(I){
+  var lw=I.w.filter(function(w){return !/^(upper|lower|no:?)$/i.test(w);}).pop()||"";
+  return /^(deck|decks|ramp|ramps|room|rooms|area|areas|hold|holds|tunnel|side|sides|station|top|bottom|space|spaces|compartment|platform|level|flat|alley|store|workshop|bay|tk|tank|tanks|well|wells|funnel|hull|shell|void|cofferdam|chest|chests|mast|bridge|wing|wings|deckhouse|accommodation)$/i.test(lw);
+}
+// İşin tamamının ifadesi: "Scrubber Aft (Stb) Tower saddle ring top up"
+function jobPhrase(loc,title){
+  var p=enActivityPhrase(locInfo(loc).L,actName(title));
+  if(/ top up works?$/.test(p.text))p.text=p.text.replace(/ works?$/,"");
+  return p;
+}
+function jobTail(loc,title){
+  var t=jobPhrase(loc,title).text||locInfo(loc).L;
+  return t?" for the "+t:"";
+}
+// Eski çağrılar için aynı arayüz
+function stagePhrase(loc,title,text,first){return listPhrase(loc,title,[text],first);}
+
+/* ---------- 3) Cümle ---------- */
+function kindSentence(it,list,kind,first){
+  var out=[],nm=[];
+  list.forEach(function(e){var ov=it.id&&stageOverride(it.id,e.name);if(ov)out.push(ovSentence(ov,kind));else nm.push(e.name);});
+  if(nm.length){var ph=listPhrase(it.job,it.title,nm,first&&!out.length);if(ph.text)out.push(ph.text+" "+enPhraseFor(kind,ph.plural,ph.test)+".");}
+  return out;
+}
+// Sıra: başlayan, süren, biten. Yer adı yalnız ilk cümlede
+function markLines(it,sel,withLoc){
+  var out=[];
+  [["S","commenced"],["O","ongoing"],["D","completed"]].forEach(function(p){
+    if(sel[p[0]].length)out=out.concat(kindSentence(it,sel[p[0]],p[1],withLoc&&!out.length));
+  });
+  return out.map(enFix);
+}
+function autoLine(j,d){
+  if(isGeneralView(j))return "General views of the "+(j.loc||"area")+" are shown in the photos below.";
+  var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={},full=!!dayEntry(j.id,d).full;
+  if(kind==="planned")return limitSentences(j,d).join(" ");
+  function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
+  if(kind==="completed"||kind==="waiting"){
+    // biten iş tek cümle: "HFO TK 34 cleaning has been completed."
+    var ms=itemMainSentence(it,kind),se=pickMarks(it,d,kind,true);
+    if(ms)add(ms);
+    if(se&&kind==="completed"&&(full||!ms))markLines(it,se,!ms).forEach(add);
+  }else{
+    var sel=pickMarks(it,d,kind,full),ls=sel?markLines(it,sel,true):[];
+    if(ls.length)ls.forEach(add);else add(itemMainSentence(it,kind));
+  }
+  limitSentences(j,d).forEach(add);
+  return enFix(parts.join(" "));
+}
+// Bugün işaretlenip cümleye yazılmayan aşamalar (kartta gösterilir)
+function omittedMarks(j,d){
+  if(isGeneralView(j)||dayEntry(j.id,d).full)return [];
+  var k=kindAt(j,d);if(k!=="commenced"&&k!=="ongoing")return [];
+  var sel=pickMarks(viewItem(j,d),d,k,false);
+  return sel?sel.omit.map(function(e){return e.name;}):[];
+}
+
+/* ---------- Elle ya da Claude'un yazdığı cümleden sonra konan işaretler ---------- */
+// Aşama metinde geçiyor mu? Kelime köklerine bakılır
+function stemW(w){return wsing(w).replace(/(ings?|ation|ment|ance|al|ed|ion)$/,"").replace(/(.)\1$/,"$1");}
+function mentions(text,name,loc){
+  var T={};lowEn(enFix(text)).split(/[^a-z0-9]+/).forEach(function(w){if(w)T[stemW(w)]=1;});
+  var L={};lowEn(loc).split(/[^a-z0-9]+/).forEach(function(w){L[stemW(w)]=1;});
+  var rng=/no[:.]?\s?(\d+) to (\d+)/i.exec(text);if(rng)for(var i=+rng[1];i<=+rng[2];i++)T[String(i)]=1;
+  return lowEn(enFix(actName(name))).replace(/\(1 [^)]*\)/,"").split(/[^a-z0-9]+/).filter(function(w){return w&&!/^(and|or|of|to|for|the|by|with|from|no|units?|pcs?)$/.test(w);}).every(function(w){return T[stemW(w)]||L[stemW(w)];});
+}
+function recU(k){var r=DB.r[k];return r&&!r.x?r.u||0:0;}
+// Cümle yazıldıktan sonra başlayan, süren ya da biten aşamalar için ek cümle
+function lateLine(j,d,text,u,must){
+  var k=kindAt(j,d);if(k!=="commenced"&&k!=="ongoing")return "";
+  var it=viewItem(j,d),sel=pickMarks(it,d,k,false);if(!sel)return "";
+  var f=function(fresh){return function(e){return e.today&&(e.mu>u||must&&fresh)&&!mentions(text,e.name,j.loc);};};
+  var s={S:sel.S.filter(f(true)),O:sel.O.filter(f(true)),D:sel.D.filter(f(false))};
+  return s.S.length+s.O.length+s.D.length?markLines(it,s,false).join(" "):"";
+}
+// İşaretler elle yazılan cümleden sonra değişti mi?
+function lineStale(j,d){
+  var u=recU("y:"+j.id+":"+d+":rep");if(!u||!(dayEntry(j.id,d).rep||"").trim())return false;
+  var t=index().t[j.id]||{};
+  return Object.keys(t).some(function(s){return t[s].some(function(r){return r.d===d&&r.u>u&&/^(started|devam|tamam)$/.test(r.s);});});
+}
+function reportLine(j,d){
+  var y=dayEntry(j.id,d),man=(y.rep||"").trim(),cl=(y.crep||"").trim(),x;
+  if(man){x=lateLine(j,d,man,recU("y:"+j.id+":"+d+":rep"),false);return man+(x?" "+x:"");}
+  if(cl&&!claudeOld(j,d)){x=lateLine(j,d,cl,recU("y:"+j.id+":"+d+":crep"),true);return cl+(x?" "+x:"");}
+  return autoLine(j,d);
+}
+// Claude cümlesi yazıldıktan sonra iş bittiyse ya da beklemeye alındıysa otomatik cümleye dönülür
+function claudeOld(j,d){
+  var u=recU("y:"+j.id+":"+d+":crep"),t=index().t[j.id]||{},k=kindAt(j,d);
+  if(k!=="completed")return false;
+  return Object.keys(t).some(function(s){return t[s].some(function(r){return r.d===d&&r.u>u&&r.s==="tamam";});});
+}
+
+/* ---------- Yarının planı ---------- */
+function autoPlan(j,d){
+  if(idleSince(j,d))return "";   // 2.39: ara verilen işe "yarın devam edecek" cümlesi yazılmaz
+  var pl=plannedStages(j,d),out=[],y=dayEntry(j.id,d);
+  if(pl.length){
+    if(y.tom==="bitecek"){var q=jobPhrase(j.loc,jobTitle(j));if(q.text)out.push(q.text+" will be completed.");}
+    var ph=listPhrase(j.loc,jobTitle(j),pl,!out.length);
+    if(ph.text)out.push(ph.text+" will be "+(ph.test?"carried out":"started")+".");
+    if(out.length)return enFix(out.join(" "));
+  }
+  var k=kindAt(j,d),pm=jobPhrase(j.loc,jobTitle(j));if(!pm.text)return "";
+  var word=y.tom==="bitecek"?"completed":(k==="planned"?"started":"ongoing");
+  if(pm.test&&word!=="ongoing")word="carried out";
+  return enFix(pm.text+" will be "+word+".");
 }
 
 /* ============================ Fotoğraflar (IndexedDB) ============================ */
@@ -3179,8 +3425,8 @@ function jobPage(jid,d){
     '<div class="card pad"><h3>Fotoğraflar</h3><div class="row">'+fileButtons(j.s,jid,d)+(poolOf(j.s,d).length?'<button class="btn" data-a="frompool" data-j="'+jid+'" data-d="'+d+'">Havuzdan ('+poolOf(j.s,d).length+')</button>':"")+'</div>'+photoGrid(today,"job")+
       '</div>'+otherDaysPhotos(other,d)+
     '<div class="card pad"><h3>Rapor</h3><button class="btn wide" data-a="phrases" data-j="'+jid+'">Aşamaların rapor ifadeleri</button><label>Yapılan iş cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+
-      '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+
-      (k==="completed"||k==="waiting"||idleSince(j,d)?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez.</p>':idleSince(j,d)?'<p class="hint">Ara verildi: yarınki plana cümle yazılmaz.</p>':""):
+      '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+jid+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+(k==="waiting"?"":sentenceNotes(j,d))+
+      (k==="completed"||k==="waiting"||idleSince(j,d)?(k==="waiting"?'<p class="hint">Bekleyen iş yazılı bölümlere girmez. Bir aşamayı işaretlediğinde bekleme kendiliğinden kalkar.</p>':idleSince(j,d)?'<p class="hint">Ara verildi: yarınki plana cümle yazılmaz.</p>':""):
       '<label class="check"><input type="checkbox" data-c="tom" data-j="'+jid+'" data-d="'+d+'"'+(y.tom==="bitecek"?" checked":"")+'> Yarın bitecek</label><label>Yarınki plan cümlesi'+(y.plan?' <button class="link" data-a="auto" data-f="plan" data-j="'+jid+'" data-d="'+d+'">otomatiğe dön</button>':"")+'<textarea rows="2" lang="en" data-c="line" data-f="plan" data-j="'+jid+'" data-d="'+d+'">'+esc(planLine(j,d))+'</textarea></label>')+
       '<label>Süren sorun, İngilizce. Siz silene kadar her gün devam eder ve raporda Remarks bölümüne girer<textarea rows="2" lang="en" data-mic data-c="remark" data-j="'+jid+'" data-d="'+d+'">'+esc(remarkAt(jid,d))+'</textarea></label>'+
       '<label>Fotoğraf altı ek not (İngilizce)<textarea rows="2" lang="en" data-mic data-c="entry" data-f="xn" data-j="'+jid+'" data-d="'+d+'">'+esc(y.xn||"")+'</textarea></label>'+
@@ -3399,7 +3645,7 @@ function reportPage(d){
   sids.forEach(function(s){
     var jobs=reportJobs(s,d);
     var done=jobs.filter(function(j){return j._k==="commenced"||j._k==="ongoing"||j._k==="completed";}),plan=jobs.filter(function(j){return inPlan(j,d);}).sort(function(a,b){return (plannedStages(b,d).length>0)-(plannedStages(a,d).length>0);});
-    function box(title,list,f,fn){return '<div class="paperbox"><h4>'+title+'</h4>'+(list.length?list.map(function(j){var y=dayEntry(j.id,d),byc=!(y[f]||"").trim()&&(y["c"+f]||"").trim();return '<textarea rows="2" lang="en" data-c="line" data-f="'+f+'" data-j="'+j.id+'" data-d="'+d+'" class="'+(byc?"byc":"")+'" style="border-left-color:'+KIND[j._k].c+'" aria-label="'+esc(j.loc+" "+j.title)+'">'+esc(fn(j,d))+'</textarea>';}).join(""):'<p class="hint">—</p>')+'</div>';}
+    function box(title,list,f,fn){return '<div class="paperbox"><h4>'+title+'</h4>'+(list.length?list.map(function(j){var y=dayEntry(j.id,d),byc=!(y[f]||"").trim()&&(y["c"+f]||"").trim();return '<textarea rows="2" lang="en" data-c="line" data-f="'+f+'" data-j="'+j.id+'" data-d="'+d+'" class="'+(byc?"byc":"")+'" style="border-left-color:'+KIND[j._k].c+'" aria-label="'+esc(j.loc+" "+j.title)+'">'+esc(fn(j,d))+'</textarea>'+(f==="rep"&&lineStale(j,d)?sentenceNotes(j,d):"");}).join(""):'<p class="hint">—</p>')+'</div>';}
     body+='<section class="shipsec" style="--c:'+ship(s).color+'"><h2>'+esc(ship(s).name)+'<small>'+jobs.length+' iş</small></h2>'+
       '<div class="counts">'+KIND_ORDER.map(function(k){return '<span class="pill '+k+'">'+KIND[k].tr+" "+jobs.filter(function(j){return j._k===k;}).length+'</span>';}).join("")+'</div>'+
       box("Work done within the last 24 hours",done,"rep",reportLine)+box("Work planned for the next 24 hours",plan,"plan",planLine)+'</section>';
@@ -3645,6 +3891,7 @@ function render(keep){
   if(!same&&LAST_HASH!==null&&LAST_HASH!==undefined)SCROLL[LAST_HASH]=y;
   if(same)Array.prototype.forEach.call(root.querySelectorAll("details[data-key]"),function(x){open[x.dataset.key]=x.open;});
   else VIEW.sel={};
+  if(VIEW.stay&&!/^(day|job|edit|flow)$/.test(r[0]||""))VIEW.stay=null;
   if(!isSetup())root.innerHTML=setupHTML();
   else if(r[0]==="day"&&r[1])root.innerHTML=dayPage(r[1]);
   else if(r[0]==="job")root.innerHTML=jobPage(r[1],r[2]||todayISO());
@@ -4051,7 +4298,7 @@ function refreshSearch(){
 
 /* ---------- Gün içinde arama ---------- */
 function dayList(s,d){
-  var jobs=flagFirst(dayJobs(s,d)),q=fold(VIEW.dq||"");
+  var jobs=stayPut(flagFirst(dayJobs(s,d))),q=fold(VIEW.dq||"");
   // 2.24: ara verilen işler en alta, kendi başlığıyla
   var paused=jobs.filter(function(j){return idleNow(j,d);});
   if(paused.length&&!q){
@@ -4379,7 +4626,7 @@ ACT.kindmenu=function(el){
   var cur=now?"paused":s==="tamam"?"completed":s==="bekleme"?"waiting":"ongoing";
   var kk=kindAt(j,d);
   if(cur==="ongoing"&&kk==="commenced")opt.push(['cont','Ongoing','İş daha önce başlamıştı: bugün "devam ediyor" olarak yaz']);
-  if(cur==="ongoing"&&kk==="ongoing"&&dayEntry(j.id,d).cont)opt.push(['uncont','Started','İş bugün başladı olarak yaz']);
+  if(cur==="ongoing"&&kk==="ongoing"&&(dayEntry(j.id,d).cont||firstActivity(j.id)===d))opt.push(['uncont','Started','İş bugün başladı olarak yaz']);
   if(cur!=="ongoing"&&(cur!=="completed"||doneToday))opt.push(['go','Ongoing',cur==="completed"?'Bugünkü tamamlamayı geri al':cur==="paused"?'Aradan çıkar, iş devam ediyor':'Beklemeden çıkar, iş devam ediyor']);
   if(cur!=="waiting"&&cur!=="completed")opt.push(['wait','Waiting','İşin tamamı beklemede. Nedeni sonra kartın üstünden seçilebilir']);
   if(cur==="waiting")opt.push(['why','Waiting','Bekleme nedenini değiştir'+((holdInfo(j,d)||{}).why?': şu an '+esc(holdInfo(j,d).why):'')]);
@@ -4520,22 +4767,40 @@ function jobCard(j,d,onPage,srch){
     '<div class="foot"><button class="fold" data-a="card" data-k="'+ck+'" aria-expanded="'+open+'"><span class="bar done"><i style="width:'+pct+'%"></i></span><span>'+done+' / '+groups.length+(skip&&!srch?" · rapora girmeyecek":"")+(remarkAt(j.id,d)?" · ⚠ sorun":"")+' '+(open?"▴":"▾")+'</span></button>'+phView(srch?photosOf(j.id):ph)+quickPhoto(j,d)+'</div>'+
     (open?conds+'<div class="gens">'+rows+'</div>'+cardSentence(j,d)+(ph.length&&!srch?'<div class="cardph">'+photoGrid(ph,"card-"+j.id,{tools:false})+'</div>':"")+'<div class="row foldrow"><a class="btn more-link" href="'+link+'">Notlar, fotoğraf ve rapor cümlesi ›</a><a class="btn fold-edit" href="#/edit/'+j.id+'/'+d+'">✎ Düzenle</a><button class="btn fold-up" data-a="card" data-k="'+ck+'" aria-expanded="true">▲ Küçült</button></div>':"")+'</article>';
 }
+/* 2.87: bekleyen iş işaretlenince durumu değişir ama kart listedeki yerinden kaymaz, öteki aşamalar da işaretlenebilir;
+   sayfadan çıkınca yeni grubuna geçer */
+function staySnap(jid){
+  if(route()[0]!=="day")return null;
+  var ids=Array.prototype.map.call(document.querySelectorAll("[data-daylist] [data-job]"),function(x){return x.dataset.job;}),i=ids.indexOf(jid);
+  return i<0?null:{h:location.hash,j:jid,prev:ids[i-1]||"",next:ids[i+1]||""};
+}
+function stayAdd(p){if(p&&!(VIEW.stay||[]).some(function(x){return x.j===p.j&&x.h===p.h;}))VIEW.stay=(VIEW.stay||[]).filter(function(x){return x.h===p.h;}).concat([p]);}
+function stayPut(list){
+  (VIEW.stay||[]).forEach(function(s){
+    var j=s.h===location.hash&&list.filter(function(x){return x.id===s.j;})[0];if(!j)return;
+    list=list.filter(function(x){return x!==j;});
+    var at=function(id){return id?list.map(function(x){return x.id;}).indexOf(id):-1;},i=at(s.prev);
+    if(i<0){i=at(s.next);if(i<0)i=list.length;}else i++;
+    list.splice(i,0,j);
+  });
+  return list;
+}
 ACT["open-group"]=function(el){VIEW.open[el.dataset.key]=el.getAttribute("aria-expanded")!=="true";render(true);};
 ACT.sub=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,st=el.dataset.st;
   var s=jobStages(j).filter(function(x){return x.id===st;})[0];
   if(!s||lockedAt(j,s,d))return;
   statusMenu(el.querySelector(".mk")||el,stageReportName(j,s)||"İşin durumu",stageAt(j.id,st,d).s,function(v){
-    touchJobDay(j.id,d);setStage(j,st,d,v);render(true);
+    var pos=staySnap(j.id);touchJobDay(j.id,d);setStage(j,st,d,v);var m=afterMark(j,d,v);if(m)stayAdd(pos);render(true);if(m)toast(m);
   });
 };
 // Başlığın simgesi: altındaki açık aşamaların hepsine uygulanır
 ACT.grp=function(el){
   var j=job(el.dataset.j),d=el.dataset.d,g=cardGroups(j,d).filter(function(x){return x.key===el.dataset.g;})[0];if(!g)return;
   statusMenu(el,g.name+" · "+g.parts.length+" aşama",g.state,function(v){
-    touchJobDay(j.id,d);
+    var pos=staySnap(j.id);touchJobDay(j.id,d);
     g.parts.forEach(function(p){if(!p.locked&&stageAt(j.id,p.s.id,d).s!==v)setStage(j,p.s.id,d,v);});
-    render(true);
+    var m=afterMark(j,d,v);if(m)stayAdd(pos);render(true);if(m)toast(m);
   });
 };
 ACT.card=function(el){
@@ -4609,10 +4874,19 @@ function flagGate(sids,d,go){
 function cardSentence(j,d){
   if(isGeneralView(j))return "";
   var y=dayEntry(j.id,d),k=kindAt(j,d);
-  if(k==="waiting")return '<p class="hint cardsen">Bekleyen iş raporun yazılı bölümlerine girmez.</p>';
+  if(k==="waiting")return '<p class="hint cardsen">Bekleyen iş raporun yazılı bölümlerine girmez. Bir aşamayı işaretlediğinde bekleme kendiliğinden kalkar ve cümlesi yazılır.'+(planOverHold(j,d)?'<br>Yarının planına yazılacak: <span lang="en">'+esc(planLine(j,d))+'</span>':"")+'</p>';
   return '<label class="cardsen">Rapor cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">otomatiğe dön</button>':"")+
-    '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>';
+    '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+sentenceNotes(j,d);
 }
+// 2.87: cümleye yazılmayan bugünkü işaretler görünür, tek dokunuşla eklenir
+function sentenceNotes(j,d){
+  var y=dayEntry(j.id,d),at='data-j="'+j.id+'" data-d="'+d+'"',o="";
+  if((y.rep||"").trim()){if(lineStale(j,d))o='Bu cümleyi elle yazdıktan sonra aşama işaretleri değişti. <button class="link" data-a="auto" data-f="rep" '+at+'>Otomatik cümleye dön</button>';}
+  else if(y.full)o='Bugünkü bütün işaretler yazıldı. <button class="link" data-a="fullrep" data-v="" '+at+'>Kısa yaz</button>';
+  else if(!(y.crep||"").trim()){var m=omittedMarks(j,d);if(m.length)o='Cümlede yok: <span lang="en">'+esc(m.join(", "))+'</span>. <button class="link" data-a="fullrep" data-v="1" '+at+'>Hepsini yaz</button>';}
+  return o?'<p class="hint sennote">'+o+'</p>':"";
+}
+ACT.fullrep=function(el){setDayEntry(el.dataset.j,el.dataset.d,{full:el.dataset.v==="1"});saveNow();render(true);};
 
 /* 2.76: ❗ işaretli işler günün listesinde en üstte; sıra kendi içinde korunur */
 function flagFirst(list){return list.filter(function(j){return flagOf(j.id);}).concat(list.filter(function(j){return !flagOf(j.id);}));}
