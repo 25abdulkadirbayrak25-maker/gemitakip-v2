@@ -388,7 +388,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.87";
+var APP_VER="2.88";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -889,7 +889,7 @@ function enIsPluralWord(w){
 }
 // Eylem bildiren son kelimeler: bunlarla biten ifadeye "work" eklenmez
 var EN_ACTION_NOUN=/^(extension|extensions|test|tests|testing|trial|trials|measurement|measurements|inspection|inspections|survey|surveys|check|checks|calibration|calibrations|reading|readings|works?|installation|installations|application|maintenance|overhaul|overhauls|renewal|renewals|removal|repair|repairs|modification|modifications|transfer|preparation|replacement|service|treatment|operation|connection|connections|disconnection|access|paint|coat|montage|rework|update|assembly|reassembly|fabrication|isolation|retraction|protection|penetration|detection|refurbishment|withdrawal|adjustment|modification|disassembly|ndt)$/i;
-var EN_NOUN_ING=/^(coupling|couplings|bearing|bearings|ring|rings|spring|springs|wing|wings|ceiling|ceilings|grating|gratings|piping|casing|casings|railing|railings|string|fairing|flooring|building|housing|housings|landing|mooring|sling|slings|lining|linings|bushing|bushings|fitting|fittings|thing|tubing|wiring|sheathing|engineering)$/i;
+var EN_NOUN_ING=/^(coupling|couplings|bearing|bearings|ring|rings|spring|springs|wing|wings|ceiling|ceilings|grating|gratings|piping|casing|casings|railing|railings|string|fairing|flooring|building|housing|housings|landing|mooring|sling|slings|lining|linings|bushing|bushings|fitting|fittings|thing|tubing|wiring|sheathing|engineering|oring|orings)$/i;
 var EN_PARTICLE=/^(up|in|out|back|down|off|on)$/i;
 function enHeadWord(part){
   var p=String(part||"").split(/\s+of\s+/i)[0].trim().split(/\s+/).filter(Boolean);
@@ -905,15 +905,6 @@ function enIsAction(w){
   // 2.45: "Gas Free", "Ballast Water Supply", "Access Arrangement", "Transfer to Workshop"
   if(/^(free|supply|arrangement|transfer|transfers|application|disposal|rework|repair|repairs|renewal|removal|blinding|montage|opening|closing|draining|filling)$/i.test(w))return true;
   return /ing$/i.test(w)&&w.length>4&&!EN_NOUN_ING.test(w);
-}
-// "Seal box dismounting and cleaning" iki iş, çoğul; "Flow covers and clamp rings mounting" tek iş, tekil
-function enIsPluralPhrase(a){
-  var parts=String(a||"").split(/\s*,\s*|\s+and\s+|\s*&\s*/i).filter(function(x){return x.trim();});
-  var acts=parts.filter(function(p){return enIsAction(enHeadWord(p));}).length;
-  var last=enHeadWord(parts[parts.length-1]||"");
-  if(acts>=2)return true;
-  if(!acts&&parts.length>=2)return true;
-  return enIsPluralWord(last)&&!/^works$/i.test(last)?true:/^works$/i.test(last);
 }
 // 2.45: metinde eylem var mı ("welding", "dismounting" …)? Yoksa aşama bir yerdir: "Main Deck Ramp"
 /* 2.65: aşama adı eylem mi, parça adı mı? Yalnız baş kelimeye bakılır, edattan sonrası sayılmaz:
@@ -934,39 +925,10 @@ function enHasAction(a){
   return !!EN_ACTION_OF.exec(a)||parts.some(function(p){return enIsAction(enHeadWord(p))||p.split(/\s+/).some(function(w){return enIsAction(w);});});
 }
 function enPlaceCase(t){return String(t||"").split(" ").map(function(w,i){return /^(and|of|the|on|in|at|to|for)$/i.test(w)&&i?w.toLowerCase():w.charAt(0).toLocaleUpperCase("en")+w.slice(1);}).join(" ");}
-function enActivityPhrase(loc,activity){
-  var a=(activity||"").trim();
-  var L=(loc||"").trim();
-  // başlık zaten lokasyon adıyla başlıyorsa lokasyonu tekrar etme
-  if(L&&a.toLocaleLowerCase("en").indexOf(L.toLocaleLowerCase("en")+" ")===0){a=a.slice(L.length).trim();}
-  // "PS Aft Seal Box" + "seal box dismounting" -> "PS Aft Seal Box dismounting"
-  if(L&&a){
-    var lw=L.toLocaleLowerCase("en").split(/\s+/),aw=a.split(/\s+/);
-    for(var n=Math.min(lw.length,aw.length-1);n>0;n--){
-      if(lw.slice(lw.length-n).join(" ")===aw.slice(0,n).join(" ").toLocaleLowerCase("en")){
-        if(/^(and|&|,)/i.test(aw[n]||""))break;   // "coupling and oil pipe dismounting" bölünmez
-        a=aw.slice(n).join(" ");break;
-      }
-    }
-  }
-  var out=[L,a].filter(function(x){return x;}).join(" ").replace(/\s+/g," ").trim();
-  if(!out)return {text:"",plural:false};
-  var parts=a.split(/\s*,\s*|\s+and\s+|\s*&\s*/i).filter(Boolean);
-  var lastW=enHeadWord(parts[parts.length-1]||a);
-  var selfNoun=EN_SELF_NOUN.test(lastW)&&!/^works?$/i.test(lastW);
-  var plural=a?enIsPluralPhrase(a):enIsPluralWord(L.split(" ").pop());
-  var ofm=EN_ACTION_OF.exec(a);
-  var addWork=!ofm&&!(a&&enHasAction(a));
-  if(addWork&&!/\bworks?\s*$/i.test(out)){
-    out+=" "+(plural?"works":"work");
-  }
-  if(!L)out=out.charAt(0).toLocaleUpperCase("en")+out.slice(1);
-  return {text:out,plural:plural,test:selfNoun};
-}
 // Test, muayene ve ölçümler resmi rapor dilinde "carried out" ile yazılır: "Air test has been carried out."
 function enPhraseFor(kind,plural,isTest){
   if(isTest){var t={completed:["has been carried out","have been carried out"],ongoing:["is in progress","are in progress"]};if(t[kind])return plural?t[kind][1]:t[kind][0];}
-  var m={commenced:["has been started","have been started"],
+  var m={commenced:["has started","have started"],
          ongoing:["is ongoing","are ongoing"],
          completed:["has been completed","have been completed"],
          waiting:["is on hold","are on hold"],
@@ -1365,9 +1327,8 @@ function viewItem(j,d){return {id:j.id,job:j.loc||"",title:jobTitle(j),entries:r
 function stageOverride(jid,name){var r=get("q:"+jid+":"+norm(name||""));return r&&r.v?String(r.v).trim():"";}
 function ovSentence(ov,kind){var h=enHeadWord(ov.split(/\s+for the\s+/i)[0]);var plural=/\band\b|,/.test(ov.split(/\s+for the\s+/i)[0])||enIsPluralWord(h);var test=/^(test|tests|check|checks|inspection|inspections|measurement|measurements|survey)$/i.test(h);return ov.replace(/\.$/,"")+" "+enPhraseFor(kind,plural,test)+".";}
 function itemMainSentence(it,kind){
-  var ph=jobPhrase(it.job,it.title||"");
-  if(!ph.text)return "";
-  return ph.text+" "+enPhraseFor(kind,ph.plural,ph.test)+".";
+  var p=say(it.job,it.title||"",[it.title||""],true,true);
+  return p&&p.a?sayLine(p,enPhraseFor(kind,p.plural,p.test)):"";
 }
 // Bugünün aşama cümleleri: bugün başlayan, devam eden ve bugün biten. Önceki günlerde biten yazılmaz.
 // İş adı yalnız ilk cümlede yazılır.
@@ -1387,7 +1348,7 @@ function enFix(t){
   t=enTypo(t);
   // 2.75: kazan için doğru terim "light-up"
   // 2.87: marka ve terimlerin doğru yazımı
-  t=t.replace(/\b(belzona|thordon|loctite|intermak)\b/g,cap1).replace(/\bsa ?(\d)/g,"Sa $1").replace(/\bo-ring/g,"O-ring").replace(/\bro-ro\b/g,"Ro-Ro");
+  t=t.replace(/\b(belzona|thordon|loctite|intermak)\b/g,cap1).replace(/\bsa ?(\d)/gi,"Sa $1").replace(/\bo-ring/g,"O-ring").replace(/\bro-ro\b/g,"Ro-Ro");
   t=t.replace(/\b(F)ire up\b/g,"Light-up").replace(/\bfire up\b/g,"light-up").replace(/\balarms test\b/gi,function(m){return m.charAt(0)+"larm test";});
   return t.replace(/No:\s?(\d+(?:,\s?\d+)*(?:,?\s(?:and|&)\s\d+)?)/g,function(m,list){
     var n=list.split(/,\s?|\s(?:and|&)\s/).map(Number);if(n.length<3)return m;
@@ -1537,11 +1498,11 @@ function stNorm(n){
   return String(n||"").trim().replace(/([A-Za-z])\(/g,"$1 (").replace(/\((\d+)\s*(pcs|pc|adet)\)/gi,function(m,k){return "("+k+(k==="1"?" pc)":" pcs)");});
 }
 
-/* ============================ Rapor cümlesi (2.87) ============================
-   Üç adım:
-   1) pickMarks  : hangi aşamalar yazılacak
-   2) listPhrase : aşama adları tek ifadeye dönüşür
-   3) markLines  : ifadeye "has been started / is ongoing / has been completed" eklenir
+/* ============================ Rapor cümlesi (2.88) ============================
+   1) pickMarks : hangi aşamalar yazılacak
+   2) actParts  : aşama adları tek ifadeye dönüşür
+   3) say       : yer ve iş adı ifadeye edatla bağlanır
+   4) markLines : fiil eklenir: "has started / is ongoing / has been completed"
    Değişmez kural: bugün "Başladı" ya da "Devam ediyor" işaretlenen aşama her zaman cümlededir.
    Kısaltma yalnız önceki günlerden süren ve bugün biten aşamalarda yapılır. */
 
@@ -1590,15 +1551,62 @@ function pickMarks(it,d,kind,full){
 /* ---------- 2) İfade ---------- */
 // Aşama adının cümledeki hâli: iki geminin listesinde farklı yazılmış aynı iş raporda aynı terimle geçer
 var ACT_FIX=[
-  [/\bgas free\b/g,"gas freeing"],[/^(.*\b(?:1st|2nd|3rd|first|second|third|final|last) coat)(?: paint)?$/,"$1 painting"],[/\blast coat painting$/,"final coat painting"],
+  [/\bgas free\b/g,"gas freeing"],[/^(.*\b(?:1st|2nd|3rd|first|second|third|final|last) coat)(?: paint)?$/,"$1 painting"],[/^(.*\b\dth coat)$/,"$1 painting"],[/\blast coat painting$/,"final coat painting"],
   [/\banti-skid paint$/,"anti-skid painting"],[/\bsludge disposing$/,"sludge removal"],[/\b(insulation|gasket) removing$/,"$1 removal"],
   [/^(sensor and )?fluorescent removing$/,"$1fluorescent lamp removal"],[/^fluorescent and cable protecting$/,"fluorescent lamp and cable protection"],[/^protecting$/,"protection"],
   [/^removal of (.+)$/,"$1 removal"],[/^lowering anchor and ranging chain$/,"anchor lowering and chain ranging"],[/^heaving up and stowing of anchor and chain$/,"heaving up and stowing"],
-  [/\b(blasting) (SA ?\d(?:\.\d)?)$/i,"$2 $1"],[/\bmontage$/,"mounting"]];
+  [/\b(blasting) (SA ?\d(?:\.\d)?)$/i,"$2 $1"],[/\bmontage$/,"mounting"],
+  // 2.88: tersane raporlarındaki terim "renewal"; cümle içinde gereken "the"
+  [/\brenew(?:ing|img|in)\b/g,"renewal"],[/\b(to|at) (workshop|ship|vessel|shipyard workshop|shipyard warehouse|funnel|weather deck|intermak workshop)\b/g,"$1 the $2"],
+  [/\bby service engineer\b/g,"by the service engineer"],[/\bthrough IWS opening\b/gi,"through the IWS opening"],[/\bin patch area\b/g,"in the patch area"],[/\bon shaft\b/g,"on the shaft"],
+  [/\baround OD box area\b/gi,"around the OD box area"],[/\bfrom CPP gravity tank\b/gi,"from the CPP gravity tank"],[/\binto IBC\b/g,"into an IBC"]];
+// 2.88: uzun parça adlarında eylem başa alınır: "carrier bearing top cover partial lifting" → "partial lifting of the carrier bearing top cover"
+var LONG_FIX=[
+  [/^(.*?)(bulkhead|level switch) opening cutting$/,"$1cutting of the $2 opening"],
+  [/^main deck steering gear room patch opening$/,"patch opening in the main deck steering gear room"],
+  [/^((?:harbour|exhaust gas|oil fired) boiler) ((?:fire|water|gas) side (?:cleaning|washing))$/,"$2 of the $1"],
+  [/^((?:harbour|exhaust gas|oil fired) boiler (?:manholes?|manholes?, inspection doors) and handholes?) (opening|closing)$/,"$2 of the $1"],
+  [/^oil fired boiler clogged smoke tubes cleaning and repair$/,"cleaning and repair of the clogged smoke tubes of the oil fired boiler"],
+  [/^boilers? shell and tubes (\(.*\) )?thickness measurement$/,function(m,p){return "thickness measurement of the boiler shell and tubes"+(p?" "+p.trim():"");}],
+  [/^lower neck bearing \(thordon\) initial clearance measurement through the IWS opening$/i,"initial clearance measurement of the lower neck bearing (Thordon) through the IWS opening"],
+  [/^carrier bearing initial clearance measurement$/,"initial clearance measurement of the carrier bearing"],
+  [/^carrier bearing top cover partial lifting$/,"partial lifting of the carrier bearing top cover"],
+  [/^inspection glass and IWS plug opening$/i,"opening of the inspection glass and IWS plug"],
+  [/^drain plug, IWS plug and inspection glass closing$/i,"closing of the drain plug, IWS plug and inspection glass"],
+  [/^flow cover and coupling flange surfaces and o-ring grooves loctite 5910 application$/i,"Loctite 5910 application to the flow cover, coupling flange surfaces and O-ring grooves"],
+  [/^clamp rings and flow cover flange surfaces loctite 5910 application$/i,"Loctite 5910 application to the clamp rings and flow cover flange surfaces"],
+  [/^clamp rings connecting bolts loctite application and torquing$/i,"Loctite application and torquing of the clamp ring connecting bolts"],
+  [/^clamp rings to (?:the )?flow covers bolts loctite application and torquing$/i,"Loctite application and torquing of the bolts between the clamp rings and flow covers"],
+  [/^clamp rings bolts hand tightening$/,"hand tightening of the clamp ring bolts"],
+  [/^flow covers biogrease filling$/,"biogrease filling of the flow covers"],
+  [/^clamp rings and flow covers o-rings installation$/i,"installation of the clamp ring and flow cover O-rings"],
+  [/^clamp rings positioning on (?:the )?shaft and temporary fixing to (?:the )?flow covers$/,"positioning of the clamp rings on the shaft and temporary fixing to the flow covers"],
+  [/^hub plug positioning downwards and oil draining into (?:an )?IBC$/i,"positioning of the hub plug downwards and oil draining into an IBC"],
+  [/^front leverage split pin hole drilling$/,"drilling of the front leverage split pin hole"],
+  [/^speed log, echo sounder, ICCP anodes and reference cells covering$/i,"covering of the speed log, echo sounder, ICCP anodes and reference cells"],
+  [/^flange and anode seating surfaces preparation$/,"preparation of the flange and anode seating surfaces"],
+  [/^reference cells and anodes surface cleaning$/,"surface cleaning of the reference cells and anodes"],
+  [/^(old|new) (MGPS )?anodes (dismounting|transfer)$/i,"$3 of the $1 $2anodes"],
+  [/^(aft|fwd) seal (tank|chamber I|chamber II|box side oil pipe|oil pipe) (oil filling|leak check|purging|blanking|air tightness test)$/i,"$3 of the $1 seal $2"],
+  [/^aft seal oil pipe blank removal$/,"blank removal from the aft seal oil pipe"],
+  [/^(dismounted|overhauled) parts (transfer|maintenance|mounting)( to the \w+)?$/,"$2 of the $1 parts$3"]];
 function actName(n){
   var t=enLower(enTypo(stNorm(n)));
   ACT_FIX.forEach(function(f){t=t.replace(f[0],f[1]);});
-  return t.replace(/\bno([:.])\s?(\d)/g,"No$1$2").trim();
+  for(var i=0;i<LONG_FIX.length;i++)if(LONG_FIX[i][0].test(t))return t.replace(LONG_FIX[i][0],LONG_FIX[i][1]);
+  return singMod(t.replace(/\bno([:.])\s?(\d)/g,"No$1$2").trim());
+}
+// Eylemden önceki ad tekil yazılır: "boiler valves dismounting" → "boiler valve dismounting"
+var KEEP_S=/^(parts|works|means|series|goods|controls|electronics|accessories)$/i;
+function singMod(t){
+  var par=[],x=t.replace(/\([^)]*\)/g,function(m){par.push(m);return "\u0001"+(par.length-1);}),m=EN_PREP.exec(x),core=m?x.slice(0,m.index):x,rest=m?x.slice(m.index):"";
+  if(!enIsAction(enHeadWord(core.replace(/\u0001\d+/g,"").trim())))return t;
+  var w=core.split(" "),n=w.length-1;while(n>0&&(/^\u0001/.test(w[n])||EN_PARTICLE.test(w[n])))n--;
+  for(var i=0;i<n;i++){
+    var c=/,$/.test(w[i])?",":"",b=c?w[i].slice(0,-1):w[i];
+    if(enIsPluralWord(b)&&!/wards$|^[A-Z0-9-]+$/.test(b)&&!KEEP_S.test(b)&&!enIsAction(b))w[i]=wsing(b)+c;
+  }
+  return (w.join(" ")+rest).replace(/\u0001(\d+)/g,function(q,k){return par[+k];});
 }
 function lowEn(s){return String(s||"").toLowerCase().replace(/\s+/g," ").trim();}   // norm Türkçe küçültür: "Internal" → "ınternal"
 function wsing(w){w=String(w||"").toLowerCase().replace(/[(),]/g,"");return w.length>4&&/(ch|sh|x|ss)es$/.test(w)?w.slice(0,-2):w.length>3&&/[^s]s$/.test(w)?w.slice(0,-1):w;}
@@ -1609,12 +1617,12 @@ function isAct(t){
 }
 function isTestAct(t){
   var is=function(p){var c=p.split(EN_PREP)[0].trim(),h=enHeadWord(c);return /\b(test run|ndt)$/i.test(c)||EN_SELF_NOUN.test(h)&&!/^works?$/i.test(h);};
-  var p=noPar(t).split(/\s+and\s+|\s*,\s*/).filter(Boolean);
+  var p=noPar(t).replace(/ (?:of|through) (?:the )?.*$/,"").split(/\s+and\s+|\s*,\s*/).filter(Boolean);
   return !!p.length&&is(p[p.length-1])&&p.every(function(x){return is(x)||!enIsAction(enHeadWord(x.split(EN_PREP)[0]));});   // "patch and plug vacuum test" tek test, "grinding and NDT" değil
 }
-var PROC=/^(partial|final|initial|temporary|full|complete|general|internal|external|visual|manual|mechanical|high|pressure|pre|1st|2nd|3rd|first|second|third|coat|area|surface|solvent|steam|gas|sa|\d\S*|underwater|topside|anti-skid|hand|edge|new|old)$/i;
-var PROC_TEST=/^(clearance|hose|leak|air|function|load|flow|hydrostatic|vacuum|pressure|tightness|dye|penetrant|ut|non-destructive|performance|final|initial|\d\S*)$/i;
-// Kendi nesnesi olmayan eylem: "mounting", "transfer to workshop", "1st coat painting", "hose test"
+var PROC=/^(partial|final|initial|temporary|full|complete|general|internal|external|visual|manual|mechanical|high|pressure|pre|1st|2nd|3rd|first|second|third|coat|area|surface|solvent|steam|gas|sa|sa\d|\d\S*|underwater|topside|anti-skid|hand|edge|new|old)$/i;
+var PROC_TEST=/^(clearance|hose|leak|air|function|load|flow|hydrostatic|vacuum|pressure|tightness|dye|penetrant|ut|non-destructive|performance|final|initial|workshop|pneumatic|thickness|runout|\d\S*)$/i;
+// Kendi nesnesi olmayan eylem: "mounting", "transfer to the workshop", "1st coat painting", "hose test"
 function coreWords(t){return noPar(t).split(EN_PREP)[0].trim().split(/\s+/).filter(Boolean);}
 function bareAct(t){
   var w=coreWords(t);if(!w.length)return false;
@@ -1622,6 +1630,7 @@ function bareAct(t){
   var rx=EN_SELF_NOUN.test(last)?PROC_TEST:PROC;
   return w.every(function(x){return rx.test(x)||enIsAction(x);});
 }
+function bareAll(t){var c=noPar(t).split(EN_PREP)[0].split(/\s*,\s*|\s+and\s+|\s+or\s+/).filter(Boolean);return !!c.length&&c.every(function(x){return bareAct(x)&&isAct(x);});}
 // Eylemin nesnesi: "old valve dismounting" → ["valve"]
 function actObj(t){
   var w=coreWords(t);if(!w.length)return [];
@@ -1634,57 +1643,15 @@ var GEN_OBJ={work:1,steel:1,plate:1,pipe:1,unit:1,belzona:1,section:1,upgrade:1,
 function titleParts(title){
   return actName(title).split(/\s+and\s+|\s+or\s+|\s*&\s*|\s*,\s*/).filter(Boolean).map(function(p){return {t:p,obj:actObj(p)};});
 }
-// Aynı yerde kaç iş var? Tek işse aşamanın hangi işe ait olduğu bellidir, "for the …" gerekmez
-function locJobs(loc){
-  var ix=index();if(!ix.locN){ix.locN={};SHIPS.forEach(function(s){var c={};(ix.bySid[s]||[]).forEach(function(j){if(j.autoGone||isGeneralView(j))return;var k=norm(j.loc);c[k]=(c[k]||0)+1;if(c[k]>(ix.locN[k]||0))ix.locN[k]=c[k];});});}
-  return ix.locN[norm(loc)]||0;
-}
 var LOC_PLACE=/^(deck|decks|room|rooms|area|areas|hold|holds|tunnel|space|spaces|compartment|platform|alley|store|bay)$/i;
 var LOC_MACHINE=/^(PME|SME|ME|AE|DG(\s?No)?[:.]?\s?\d?)$/i;
 // "Bilge Well Det-A (VS-5 MD PS)" → asıl ad "Bilge Well", tanıtıcı "Det-A (VS-5 MD PS)"
 function locInfo(loc){
   var L=stNorm(enTypo(loc||"")).replace(/(\S)\(/g,"$1 (").replace(/\s+/g," ").trim(),base=L,suf="",m;
   while((m=/^(.*\S)\s+(\([^()]*\)|Det-\S+|No[:.]?\s?\d[\d,-]*|\d+[A-Z]?|Fwd|Aft|Mid|PS|STB|Ps|Stb)$/.exec(base))){suf=m[2]+(suf?" "+suf:"");base=m[1];}
-  return {L:L,base:base,suf:suf,w:base.split(" ")};
-}
-// Yer ile aşama aynı kelimeyi taşıyorsa bir kez yazılır
-function attachLoc(I,act){
-  // "Funnel" + "tool box transfer to funnel" → "Funnel tool box transfer"
-  if(act.toLowerCase().slice(-I.L.length-4)===" to "+I.L.toLowerCase())act=act.slice(0,-I.L.length-4);
-  var a=act.split(" "),lw=I.w,n,i,ok;
-  var cnt=/\((\d+)[^)]*\)/.exec(act),lc=/^\((\d+) pcs?\)$/.exec(I.suf);
-  if(cnt&&lc)I=Object.assign({},I,{L:I.base,suf:""});
-  if(/\(1 (pcs?|piston)\)/i.test(act)){act=act.replace(/\s*\(1 [^)]*\)/,"");a=act.split(" ");}
-  // Yer adı iki ekipmanı sayıyorsa ("Harbour and Exhaust Gas Boilers") ve aşama birini anıyorsa yalnız o yazılır
-  var two=/^(.+) and (.+)$/.exec(I.L);
-  if(two){
-    var A=two[1].split(" "),B=two[2].split(" "),noun=wsing(B[B.length-1]),own=/[^s]s$/i.test(A[A.length-1]);
-    if(own){   // "Anchors and Anchor Chains" + "chain measurement" → "Anchor Chains measurement"
-      if(wsing(a[0])===noun&&a.length>1&&!/^and$/i.test(a[1]))return two[2]+" "+a.slice(1).join(" ");
-      if(wsing(a[0])===wsing(A[A.length-1])&&a.length>1&&!/^and$/i.test(a[1])&&wsing(a[1])!==noun)return two[1]+" "+a.slice(1).join(" ");
-    }else for(i=1;i<Math.min(a.length,5);i++)if(wsing(a[i])===noun&&!enIsAction(a[i-1])&&!/^(and|of|to|old|new)$/i.test(a[i-1]))return cap1(act);
-  }
-  for(n=Math.min(lw.length,a.length-1);n>0;n--){
-    for(ok=true,i=0;i<n&&ok;i++)ok=wsing(lw[lw.length-n+i])===wsing(a[i]);
-    if(!ok)continue;
-    if(/^(and|&)$/i.test(a[n])&&!I.suf&&!/,$/.test(a[n-1]))return I.L+" "+a.slice(n).join(" ");   // "PS Fwd Shaft Coupling" + "coupling and oil pipe dismounting"
-    if(/^(and|&|or)$/i.test(a[n])||/,$/.test(a[n-1]))break;
-    var rest=a.slice(n).join(" "),pl=lw[lw.length-1].toLowerCase()!==a[n-1].toLowerCase()&&/s$/i.test(lw[lw.length-1]);
-    // "Harbour and Exhaust Gas Boilers" + "boiler valves dismounting" → "Harbour and Exhaust Gas Boiler valves dismounting"
-    if(pl&&!bareAct(rest))return lw.slice(0,-1).concat([lw[lw.length-1].replace(/(ch|sh|x|ss)es$/i,"$1").replace(/([^s])s$/i,"$1")]).join(" ")+(I.suf&&!/pcs?\)$/.test(I.suf)?" "+I.suf:"")+" "+rest;
-    return I.L+" "+rest;
-  }
-  // "PS Aft Seal Box" + "seal bonding" → "PS Aft Seal bonding"; "PS Aft Shaft Coupling" + "shaft pulling" → "PS Aft Shaft pulling"
-  var c=/^(.*\b(Seal|Shaft)) (?:Box|Coupling)$/i.exec(I.L);
-  if(c){
-    var p=/^(aft|fwd)$/i.test(a[0])&&new RegExp("\\b"+a[0]+"\\b","i").test(c[1])?1:0;
-    if(wsing(a[p])===c[2].toLowerCase()&&a.length>p+1&&!/^(and|&|or)$/i.test(a[p+1]))return c[1]+" "+a.slice(p+1).join(" ");
-  }
-  // "FWG SW Inlet Pipe" + "old pipe dismounting" → "Old FWG SW Inlet Pipe dismounting"
-  if(/^(old|new)$/i.test(a[0])&&a.length>2&&wsing(a[1])===wsing(lw[lw.length-1])&&bareAct(a.slice(2).join(" "))&&!/^(old|new)$/i.test(lw[0]))
-    return a[0].charAt(0).toUpperCase()+a[0].slice(1).toLowerCase()+" "+I.L+" "+a.slice(2).join(" ");
-  if(/^Hull\b/i.test(I.L)&&/^hull$/i.test(a[0])&&a.length>1)return I.L+" "+a.slice(1).join(" ");
-  return I.L+" "+act;
+  // "Steel Plate Under Accommodation" bir sactır, "ME Fuel Oil Return Pipe to Mixing TK" bir borudur
+  var hb=base.split(", ")[0].split(EN_PREP)[0];
+  return {L:L,base:base,suf:suf,w:hb.split(" ")};
 }
 // "No:1, 2, 3 … and 9 units" → "No:1 to 9 units"
 function noRange(t){
@@ -1694,6 +1661,8 @@ function noRange(t){
     return "No"+s+n[0]+" to "+n[n.length-1];
   });
 }
+// "No:1 to 9 units reassembly" → "reassembly of units No:1 to 9"
+function unitFix(t){return t.replace(/\b(No[:.]\d[\d,\s]*(?:(?:to|and)\s\d+)?)\s*units? (\w+)/g,function(m,n,a){return a+" of "+(/to|and|,/.test(n)?"units ":"unit ")+n.trim();});}
 // Ortak baş bir kez yazılır: "exhaust gas boiler closing" + "exhaust gas boiler valve mounting" → "… closing and valve mounting"
 var PRE_END=/^(deck|tank|tk|boiler|pump|ramp|room|engine|coupling|box|tower|duct|area|tunnel|well|pipe|valve|piston|cylinder|cooler|motor|damper|cover|plate|bar|grating|door|gun|line|rudder|seal|shaft|hose|flange|station|chest)s?$/i;
 function sharePrefix(list){ // list: [{t, last}]; last: birleşik parçanın son aşamasının tam adı
@@ -1721,22 +1690,22 @@ function mergeSame(g){
 }
 // "blasting and painting" iki iştir, listede ayrılır; "gasket and O-ring renewing" tek iştir, bölünmez
 function splitActs(x){
-  var m=/^(.*?) and (.*)$/.exec(noPar(x)===x?x:"");
+  var m=/^(.*?) and (.*)$/.exec(noPar(x)===x&&!/ for .* and | (?:of|to|between) the /.test(x)?x:"");
   return m&&enIsAction(enHeadWord(m[1].split(/\s*,\s*/).pop()))?m[1].split(/\s*,\s*/).concat(splitActs(m[2])):[x];
 }
-// Parçaları birleştirir. Ortadaki parçada "and" kalıyorsa sondakinden önce virgül de konur
-// (yerAnd: ilk parçadaki "and" yer adına ait, sayılmaz)
-function commaAnd(p,yerAnd){
+// Parçaları birleştirir. Bir parçada "and" kalıyorsa sondakinden önce virgül de konur
+function commaAnd(p){
   if(p.length<2)return p[0]||"";
-  var last=p[p.length-1],head=p.slice(0,-1),mid=head.some(function(x,i){return (i||!yerAnd)&&/ and /.test(noPar(x));});
+  var last=p[p.length-1],head=p.slice(0,-1),mid=head.some(function(x){return / and /.test(noPar(x));});
   return head.join(", ")+(mid?", and ":/ and /.test(noPar(last))?", ":" and ")+last;
 }
 // Fiil çoğul mu? Edattan sonrası sayılmaz: "sling and chain block rigging for shaft alignment" tek iştir
 function plurAct(t){
-  var p=noPar(t).split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(Boolean),a=p.filter(function(x){
+  var p=noPar(t).replace(/ for .* and .*$/,"").replace(/\bbetween the [\w ]+? and /,"between ").split(/\s*,\s*|\s+and\s+|\s*&\s*/).filter(Boolean),a=p.filter(function(x){
     var c=x.split(EN_PREP)[0].replace(/\s+\S+wards$/i,"");
-    return enIsAction(enHeadWord(c))||/ to /.test(x)&&enIsAction(enHeadWord(x));}).length,last=enHeadWord((p[p.length-1]||"").split(EN_PREP)[0]);
-  return a>1||!a&&p.length>1||enIsPluralWord(last);
+    return enIsAction(enHeadWord(c))||/ to /.test(x)&&enIsAction(enHeadWord(x));}),last=enHeadWord((p[p.length-1]||"").split(EN_PREP)[0]);
+  if(a.length===1)return enIsPluralWord(enHeadWord(a[0].split(EN_PREP)[0]));   // "opening of the boiler manhole and handholes" tek iştir
+  return a.length>1||p.length>1||enIsPluralWord(last);
 }
 // Eylem listesi → {parts:[…]}: numaralı üniteler ve aynı eylemle bitenler tek parçada toplanır
 function actParts(names){
@@ -1758,42 +1727,123 @@ function actParts(names){
     }else out.push({t:n,one:false});
   });
   var plain=sharePrefix(out);
-  return out.map(function(o,i){return {t:plain[i],one:o.one};});
+  return out.map(function(o,i){return {t:unitFix(plain[i]),one:o.one};});
 }
 function cap1(t){return t.charAt(0).toLocaleUpperCase("en")+t.slice(1);}
 var PLACE_STAGE=/\b(deck|decks|ramp|ramps|room|rooms|area|areas|hold|tunnel|side|station|top|bottom|space|compartment|platform|level|flat|alley|store|workshop|bay)$/i;
-// Aşama adları listesi → {text,plural,test}. first: cümlede yer adı yazılır
-function listPhrase(loc,title,names,first){
-  names=names.map(actName).filter(Boolean);if(!names.length)return {text:"",plural:false,test:false};
-  var T=enLower(enTypo(title||"")),I=locInfo(loc),TP=titleParts(title),tAct=enHasAction(T);
+
+/* ---------- 3) Yer cümleye edatla bağlanır (2.88) ----------
+   Yapılan iş + fiil + yer:  "Insert plate welding is ongoing at Bilge Well Det-A (VS-5 MD PS)."
+   İş yerin kendisine yapılıyorsa:  "Blasting of the Air Vent Heads has started."
+   Hazırlık işiyse işin adı da yazılır:  "Scaffolding has been completed for the Freefall Davit blasting and painting."
+   Yer adı ile aşama adı hiçbir zaman yan yana gelmez. */
+var IN_RX=/^(tk|tank|tanks|room|rooms|hold|holds|tunnel|space|spaces|compartment|store|workshop|locker|void|cofferdam|chest|chests|funnel|messroom|cabin|cabins|accommodation)$/i;
+var AT_RX=/^(well|wells|area|areas|station|bay|corner)$/i;
+function headW(I){return I.w.filter(function(w){return !/^(upper|lower|no:?)$/i.test(w);}).pop()||"";}
+function isPlace(I){
+  return /^(deck|decks|ramp|ramps|room|rooms|area|areas|hold|holds|tunnel|side|sides|station|top|bottom|space|spaces|compartment|level|flat|alley|store|workshop|bay|tk|tank|tanks|well|wells|funnel|hull|shell|void|cofferdam|locker|chest|chests|mast|bridge|wing|wings|deckhouse|accommodation)$/i.test(headW(I));
+}
+// "the Bow Thruster Electric Motor", "HFO TK 32", "Bilge Well Det-A (VS-5 MD PS)", "the Accommodation Steam Pipe in the Main Deck Area"
+function theLoc(I,adj){
+  var L=I.L.replace(/, (.+ Area)$/i," in the $1");
+  if(/^bilge well$/i.test(L))return "the Bilge Wells";
+  if(/^shore power$/i.test(L)||/^(Det-|\d)/.test(I.suf)&&/\b(well|tk|tank)$/i.test(I.base))return (adj?adj+" ":"")+L;
+  return "the "+(adj?adj+" ":"")+L;
+}
+function atLoc(I,text,far){
+  var h=headW(I);
+  if(/\bfabrication$/i.test(text))return "for "+theLoc(I);
+  if(/^area cleaning$/i.test(text))return "around "+theLoc(I);
+  if(/^wells?$/i.test(h)&&far)return "for "+theLoc(I);   // boru işi kuyunun kendisinde değil pipe duct'ta yapılıyor
+  if(/^tower$/i.test(h))return (/\b(internal|saddle ring|sludge|mud)\b/i.test(text)?"in ":"on ")+theLoc(I);
+  return (IN_RX.test(h)?"in ":AT_RX.test(h)?"at ":"on ")+theLoc(I);
+}
+// Yerin bütününe yapılan işler: "Cleaning of HFO TK 30". Montaj ve sac işleri yere değil yerdeki parçaya yapılır
+var SURF_RX=/\b(cleaning|washing|blasting|painting|sanding|polishing|treatment|inspection|survey|draining|freeing|maintenance|overhaul|repair|modification|unclogging|resurfacing|refurbishment|test|testing|check|measurement|surface preparation|blinding|blanking|cementing|filling|flushing|docking|opening|closing|service|renewal|insulation)$/i;
+// Hazırlık ve ulaşım işleri: neyin hazırlığı olduğu işin adıyla söylenir
+var AUX_RX=/\b(scaffolding|preparation|marking|protection|covering|masking|access|access arrangement|rigging|material transfer|tool box transfer|patch opening|pad ?eye welding|spare parts check|tank draining)$/i;
+function isAux(t){
+  if(/^(transfer|maintenance) of the (dismounted|overhauled) parts/.test(t))return true;
+  t=noPar(t).split(EN_PREP)[0];return AUX_RX.test(t)&&!/\bsurface preparation$/i.test(t)||/\S\s+transfer$/i.test(t);
+}
+// Aşama yerin kendi adını taşıyorsa ("PS Aft Seal Box" + "seal box transfer") ad yalnız yerde kalır
+function ownAct(I,n){
+  var raw=n.split(" "),a=raw.slice(),adj="",lw=I.w,k,i,ok;
+  if(/^(old|new)$/i.test(a[0])&&a.length>2&&!/\b(old|new)\b/i.test(I.L)){adj=a[0].toLowerCase();a=a.slice(1);}
+  for(k=Math.min(lw.length,a.length-1);k>0;k--){
+    for(ok=true,i=0;i<k&&ok;i++)ok=wsing(lw[lw.length-k+i])===wsing(a[i]);
+    if(!ok)continue;
+    if(/^(and|&|or)$/i.test(a[k])||/,$/.test(a[k-1]))break;
+    var rest=a.slice(k).join(" ");
+    if(/^area cleaning$/i.test(rest))return {t:rest,own:false,adj:""};
+    if(/^(area|side|pin|ring|rod)\b/i.test(rest))break;   // "grating area surface treatment" kısaltılmaz
+    if(bareAll(rest))return {t:rest,own:true,adj:adj,raw:n};
+    return adj?{t:n,own:false,adj:""}:{t:rest,own:false,adj:"",raw:n};
+  }
+  return {t:n,own:bareAll(n)&&!/^area\b|\bbetween\b| of |^(lifting installation|runout measurement)$/i.test(n),adj:""};
+}
+// Yer adı iki ekipmanı sayıyor ve aşama birini adıyla anıyorsa yer yazılmaz: "Harbour boiler burner dismounting has been completed."
+function namesOne(I,n){
+  var two=/^(.+) and (.+)$/.exec(I.L);if(!two)return null;
+  var A=two[1].split(" "),B=two[2].split(" "),noun=wsing(B[B.length-1]),a=n.split(" "),i;
+  if(/[^s]s$/i.test(A[A.length-1])){
+    if(/ and /.test(n))return wsing(a[0])===wsing(A[A.length-1])||wsing(a[0])===noun?{t:n,self:true}:null;
+    if(a.length>1&&wsing(a[0])===noun&&bareAll(a.slice(1).join(" ")))return {t:a.slice(1).join(" "),own:true,adj:"",L:two[2]};
+    if(a.length>1&&wsing(a[0])===wsing(A[A.length-1])&&bareAll(a.slice(1).join(" ")))return {t:a.slice(1).join(" "),own:true,adj:"",L:two[1]};
+    return null;
+  }
+  for(i=1;i<a.length;i++)if(wsing(a[i])===noun&&!enIsAction(a[i-1])&&!/^(and|of|to|the|old|new)$/i.test(a[i-1]))return {t:n,self:true};
+  return null;
+}
+// Aşama adının başındaki yer sona alınır: "upper deck pipe fitting" → "pipe fitting" + "on the upper deck"
+var PRE_PLACE=/^((?:(?:PS|STB) heeling pump area )?pipe duct|pipe tunnel|upper deck|main deck|weather deck|tank top|lower hold|pump room|flume tank|engine room|VS-2 and fan area|topside|boottop|vertical and flat bottom) (.+)$/i;
+function placeOut(n){
+  var h=/^(HFO TK \d+) (?:(suction) (.+)|(air test))$/i.exec(n);
+  if(h)return h[2]?{t:h[3],pl:"on the "+h[1]+" suction line"}:{t:h[4],pl:"of "+h[1]};
+  var m=PRE_PLACE.exec(n);if(!m||!isAct(m[2])||/^(ramp|steering)/i.test(m[2]))return {t:n,pl:""};
+  var p=m[1].replace(/^(ps|stb) heeling/i,function(x,y){return y.toUpperCase()+" heeling";}),b=/^(vertical|topside|boottop)/i.test(p);
+  if(b)return {t:m[2],pl:"of the "+p};
+  if(bareAll(m[2])&&!/ of /.test(m[2])&&SURF_RX.test(noPar(m[2]))&&!isAux(m[2]))return {t:m[2],pl:"of the "+p};
+  return {t:m[2],pl:(/^vs/i.test(p)?"in "+p.replace(" and "," and the "):(/(deck|top)$/i.test(p)?"on the ":"in the ")+p)};
+}
+// "Transfer to the workshop" + "of the Stern Ramp Flap" → "Transfer of the Stern Ramp Flap to the workshop"
+function putOf(text,of){
+  var i=Math.max(text.lastIndexOf(", "),text.lastIndexOf(" and ")),h=i<0?"":text.slice(0,i),l=i<0?text:text.slice(i),m=EN_PREP.exec(l),q=/\s\([^)]*\)$/.exec(l);
+  if(m)return h+l.slice(0,m.index)+" "+of+l.slice(m.index);
+  return q&&i<0?l.slice(0,q.index)+" "+of+q[0]:h+l+" "+of;
+}
+// Aşamalar → {a: yapılan iş, at: yer, tail: hangi iş için, plural, test}. first: yer yazılır. job: aşama değil işin kendisi
+function say(loc,title,names,first,job){
+  names=names.map(actName).filter(Boolean);if(!names.length)return null;
+  var I=locInfo(loc),T=actName(title||""),TP=titleParts(title||""),tAct=enHasAction(T);
+  var none={a:"",at:"",tail:"",plural:false,test:false},plain=TP.every(function(p){return !p.obj.length;});
+  // Adet hem yerde hem aşamadaysa bir kez yazılır: "Dismounting of the Stern Ramp Push Piston (2 pistons)"
+  names=names.map(function(n){return n.replace(/\s*\(1 (?:pcs?|piston)\)/i,"");});
+  if(/^\(\d+ pcs?\)$/.test(I.suf)&&names.some(function(n){return /\(\d+ [^)]*\)/.test(n);}))I=Object.assign({},I,{L:I.base,suf:""});
+  if(/^operations?$/i.test(T)){   // manevra işinde aşamanın kendisi yeterlidir
+    var op=job?actParts([lowEn(I.L)+" "+T]):actParts(names);
+    return Object.assign(none,{a:cap1(commaAnd(op.map(function(x){return x.t;}))),plural:op.length>1||plurAct(op[0].t)});
+  }
   // Aşama bir eylem değil de yer ya da parça adıysa ("Main Deck Ramp", "Fire Pump Suction Valve") eylemi işin adı verir
-  var kind=function(n){return !tAct||isAct(n)?"act":PLACE_STAGE.test(noPar(n))?"place":"obj";};
+  var kind=function(n){return job||!tAct||isAct(n)?"act":PLACE_STAGE.test(noPar(n))?"place":"obj";};
   var acts=names.filter(function(n){return kind(n)==="act";}),places=names.filter(function(n){return kind(n)==="place";}),objs=names.filter(function(n){return kind(n)==="obj";});
   if(places.length){
-    var ph=enActivityPhrase(first?I.L:"",T);ph.text+=" on the "+enList(places.map(enPlaceCase));
-    if(acts.length||objs.length){var x=listPhrase(loc,title,acts.concat(objs),false);ph.text+=" and "+x.text.charAt(0).toLowerCase()+x.text.slice(1);ph.plural=true;}
-    return ph;
+    var on=" on the "+enList(places.map(enPlaceCase)),p=say(loc,title,[title],first,true);
+    if(acts.length||objs.length){var x=say(loc,title,acts.concat(objs),false);p.a+=(p.at&&/^of /.test(p.at)?" "+p.at:"")+on+" and "+x.a.charAt(0).toLowerCase()+x.a.slice(1);p.at="";p.plural=true;return p;}
+    p.at=(p.at||"")+on;p.at=p.at.trim();return p;
   }
   if(objs.length&&!acts.length){
     // "new liner" → yeni parça takılır
-    if(/^(service|maintenance|overhaul|inspection)/i.test(T)&&objs.every(function(o){return /^new /.test(o);}))return listPhrase(loc,title,objs.map(function(o){return o+" installation";}),first);
+    if(/^(service|maintenance|overhaul|inspection)/i.test(T)&&objs.every(function(o){return /^new /.test(o);}))return say(loc,title,objs.map(function(o){return o+" installation";}),first);
     var verbs=T.split(/\s+/).filter(function(w,i,a){return enIsAction(w)||/^(or|and)$/i.test(w)&&i>0&&enIsAction(a[i-1]);}).join(" ");
-    var o=enList(noRange(collapseNumbered(objs).join("\u0003")).split("\u0003")),tx=cap1(o+" "+verbs);
-    // "Fire pump suction valve overhaul": aşama zaten "… Valves" işinin bir valfi, yer tekrar edilmez
+    var list=noRange(collapseNumbered(objs).join("\u0003")).split("\u0003");
+    // "Overhaul or renewal of the fire pump suction valve": aşama zaten "… Valves" işinin bir valfi, yer tekrar edilmez
     var same=objs.every(function(q){var h=noPar(q).split(" ");return wsing(h[h.length-1])===wsing(I.w[I.w.length-1])||/^(valve|flap)$/.test(wsing(h[h.length-1]))&&/valves?$/i.test(I.base);});
-    if(first&&I.L&&!same)tx+=" for the "+I.L;
-    return {text:tx,plural:objs.length>1||/\b(and|or)\b/.test(verbs)&&/ and /.test(verbs),test:false};
+    return {a:cap1(verbs+" of the "+enList(list)),at:first&&I.L&&!same?atLoc(I,verbs):"",tail:"",plural:/\band\b/.test(verbs),test:isTestAct(verbs)};
   }
   if(objs.length)acts=names;
-  var test=acts.every(isTestAct),op=/^operations?$/i.test(T);
-  if(first&&I.L&&!op){
-    var bases=acts.map(function(n){return n;}),tObj=TP.filter(function(p){return p.obj.length;}),done=false;
-    // Yardımcı aşama nesneye yapılmaz: "Scaffolding for the Bow Thruster Electric Motor maintenance"
-    var allMinor=bases.every(function(n){return n.split(/\s+and\s+|\s*,\s*/).every(function(x){return MINOR_RX.test(x);});})&&bases.some(function(n){return bareAct(n)&&/scaffold|preparation|marking|protect|covering|masking/i.test(n);});
-    if(allMinor&&!MINOR_RX.test(T)&&!locIsPlace(I)&&!bases.some(function(n){return lowEn(n)===lowEn(title);})){
-      var mp=actParts(bases);
-      return {text:cap1(commaAnd(mp.map(function(x){return x.t;})))+jobTail(loc,title),plural:mp.length>1||plurAct(mp[0].t),test:false};
-    }
+  var test=acts.every(isTestAct),bases=acts.slice(),tObj=TP.filter(function(p){return p.obj.length;}),done=false;
+  if(!job){
     // İşin adı aşamayla bitiyorsa işin tam adı yazılır: "camshaft section rework", "attached oil pump overhaul"
     bases=bases.map(function(n){
       if(done)return n;
@@ -1809,59 +1859,81 @@ function listPhrase(loc,title,names,first){
       if(!hit)return n;
       done=true;return n.replace(ob[0],hit.obj.slice(0,-1).join(" ")+" "+ob[0]);
     });
-    // Yer ya da ana makine: eylem işin nesnesine yapılır: "Decks steel plate cutting", "SME attached oil pump mounting"
-    var tail=I.w[I.w.length-1],plc=LOC_PLACE.test(tail),mac=LOC_MACHINE.test(I.L);
+    // Yer ya da ana makine: eylem işin nesnesine yapılır: "steel plate cutting" (Decks), "attached oil pump mounting" (SME)
+    var plc=LOC_PLACE.test(headW(I)),mac=LOC_MACHINE.test(I.L);
     if(!done&&tObj.length&&!/\bcrack\b/i.test(T)){
       var ob0=tObj[0].obj,fab=/^(cutting|welding|grinding|drilling|machining|fabrication|fitting)$/i,all=lowEn(bases.join(" ")+" "+I.L).split(" ").map(wsing);
       if(!ob0.every(function(x){return all.indexOf(wsing(x))>=0;}))bases=bases.map(function(n){
         if(done||!bareAct(n)||isTestAct(n))return n;
         var hw=enHeadWord(noPar(n).split(EN_PREP)[0]);
-        if(mac&&!ob0.every(function(x){return GEN_OBJ[wsing(x)];})||plc&&/^(cutting|welding|grinding|fitting|installation|renewing|mounting|dismounting|removal)$/i.test(hw)||!plc&&!mac&&fab.test(hw)&&!ob0.some(function(x){return GEN_OBJ[wsing(x)];})){done=true;return ob0.join(" ")+" "+n;}
+        if(mac&&!ob0.every(function(x){return GEN_OBJ[wsing(x)];})||plc&&/^(cutting|welding|grinding|fitting|installation|renewal|mounting|dismounting|removal)$/i.test(hw)||!plc&&!mac&&fab.test(hw)&&!ob0.some(function(x){return GEN_OBJ[wsing(x)];})){done=true;return ob0.join(" ")+" "+n;}
         return n;
       });
     }
-    var P=actParts(bases),txt=P.map(function(x){return x.t;});
-    var raw0=txt[0];txt[0]=attachLoc(I,raw0);
-    // yer adındaki "and" listedekiyle karışmasın
-    var text=commaAnd(txt,!/ and /.test(noPar(raw0))),plural=P.length>1||!P[0].one&&plurAct(P[0].t);
-    // Hangi işe ait olduğu belli değilse işin adı eklenir: "Fan Flap mounting for the gasket renewing"
-    if(!done&&tObj.length){
-      var have=lowEn(text).split(" ").map(wsing),miss=tObj.filter(function(p){
-        if(p.obj.every(function(x){return GEN_OBJ[wsing(x)];}))return false;
-        return have.indexOf(wsing(p.obj[p.obj.length-1]))<0&&!p.obj.every(function(x){return have.indexOf(wsing(x))>=0;});
-      });
-      // aynı yerde tek iş varsa yalnız "mounting" gibi neye ait olduğu belirsiz aşamada yazılır
-      var vague=bases.some(function(n){return bareAct(n)&&/^(mounting|dismounting|installation|transfer|reassembly|disassembly|assembly|opening|closing|fitting|removal)$/i.test(enHeadWord(noPar(n).split(EN_PREP)[0]));});
-      if(miss.length&&(locJobs(loc)>1||vague))
-        text+=" for the "+(TP.every(function(p){return enIsAction(enHeadWord(p.t));})?enList(miss.map(function(p){return p.t;})):T);
-    }
-    return {text:text,plural:plural,test:test};
   }
-  var Q=actParts(acts);
-  return {text:cap1(commaAnd(Q.map(function(x){return x.t;}))),plural:Q.length>1||!Q[0].one&&plurAct(Q[0].t),test:test};
+  var place=isPlace(I),instT=/^installation$/i.test(T),mach=LOC_MACHINE.test(I.L);
+  var R=bases.map(function(n){
+    var o=first&&namesOne(I,n)||ownAct(I,n),q=o.own||o.self?{t:o.t,pl:""}:placeOut(o.t),t0=noPar(o.t).split(EN_PREP)[0].trim();
+    // Ana makinede ölçüm, odada kurulum, çatlakta kaynak yerin bütününe yapılmaz
+    if(o.own&&!job&&(mach&&!plain||place&&instT||/\bcrack\b/i.test(T)&&/(welding|grinding|cutting|test|ndt)$/i.test(t0)||place&&/^(dye penetrant|thickness|ut|clearance|hydrostatic)\b/i.test(t0)||
+      !plain&&/(mounting|dismounting)$/i.test(t0)&&/^(winch|winches|crane|boiler|boilers|gear|thruster)$/i.test(headW(I))||instT&&/(cutting|drilling)$/i.test(t0)))o=Object.assign({},o,{own:false});
+    if(!first&&o.raw)q=placeOut(o.raw);   // yer yazılmayan cümlede parçanın adı kalır: "Gun installation has been completed."
+    return {t:q.t,raw:o.raw?placeOut(o.raw).t:q.t,pl:q.pl,own:!!o.own,self:!!o.self,adj:o.adj||"",L:o.L||"",aux:isAux(q.t)};
+  });
+  var own=R.every(function(r){return r.own&&r.adj===R[0].adj&&r.L===R[0].L;}),auxAll=R.every(function(r){return r.aux;});
+  if(!auxAll&&R.some(function(r){return r.aux;}))own=false;   // iskele ve hazırlık parçanın kendisine yapılmaz
+  var useRaw=first&&!own&&!place&&instT&&!job;
+  // Aşamanın yeri de varsa aynı yerdekiler yan yana yazılır: "pipe fitting and support welding on the upper deck and pipe transfer in the flume tank"
+  var gr=[],by={};R.forEach(function(r){var k=r.pl;if(!by[k]){by[k]=[];gr.push(k);}by[k].push(useRaw||!own&&r.adj?r.raw:r.t);});
+  var parts=[],plural=false,cnt=0;
+  gr.forEach(function(k){var P=actParts(by[k]);cnt+=P.length;if(P.length>1||!P[0].one&&plurAct(P[0].t))plural=true;
+    if(k)parts.push(commaAnd(P.map(function(x){return x.t;}))+" "+k);else P.forEach(function(x){parts.push(x.t);});});
+  if(cnt>1)plural=true;
+  var text=commaAnd(parts),out={a:"",at:"",tail:"",plural:plural,test:test};
+  if(/^access$/i.test(text))text="access work";
+  if(!first||!I.L){out.a=cap1(text);return out;}
+  if(R.every(function(r){return r.self;})){out.a=cap1(text);return out;}
+  var low=lowEn(text),far=R.some(function(r){return r.pl;})||/\baccess$/i.test(text);
+  if(low.indexOf(lowEn(I.L))>=0&&!own){out.a=cap1(text);return out;}   // "Tool box transfer to the funnel"
+  var J=R[0].L?locInfo(R[0].L):I;
+  // Makineden sökülen parçanın nakli: "Transfer of the PME attached LO pump to the workshop"
+  var tr=mach&&R.length===1&&/^(.+) transfer( to .+)?$/.exec(R[0].t);
+  if(tr){out.a="Transfer of the "+I.L+" "+tr[1]+(tr[2]||"");return out;}
+  if(own&&!auxAll&&(!place||R.every(function(r){return SURF_RX.test(noPar(r.t).split(EN_PREP)[0].trim());})))out.a=cap1(putOf(text,"of "+theLoc(J,R[0].adj)));
+  else{
+    out.a=cap1(text);
+    var hasFor=/ for /.test(text);
+    if(!place&&!job&&!hasFor&&(auxAll||instT&&!own)&&T&&!tObj.some(function(p){return p.obj.every(function(x){return low.split(" ").map(wsing).indexOf(wsing(x))>=0;});}))
+      {out.at="for "+theLoc(I)+(low.split(" ").indexOf(T)>=0?"":" "+T);return out;}
+    out.at=atLoc(I,text,far);
+    // Yerdeki hazırlık işi: "Protection has started on the Upper Deck for the blasting and painting"
+    if(place&&auxAll&&!job&&!hasFor&&plain&&!/\bworks?$|^access$/i.test(T)){out.tail="for the "+T;return out;}
+  }
+  // Hangi iş için? İşin kendi nesnesi cümlede geçmiyorsa eklenir: "… on the Tank Top Deck for the steel plate renewal"
+  if(!job&&!/ for /.test(text)&&!/\bworks?$/i.test(T)){
+    var have=lowEn(out.a+" "+out.at).split(/[ ,()]+/).map(wsing),miss=TP.filter(function(p){
+      if(!p.obj.length||p.obj.every(function(x){return /^(unit|work|upgrade|section|system)$/.test(wsing(x));}))return false;
+      return have.indexOf(wsing(p.obj[p.obj.length-1]))<0;
+    });
+    if(miss.length&&TP[0].obj.length){
+      // "bearing check and renewal" tek nesnenin iki işidir, birlikte yazılır; "damper overhaul and clearance measurement" ayrı işlerdir
+      var pick=TP.filter(function(p,i){return miss.indexOf(p)>=0||p.t.indexOf(" ")<0&&i&&miss.indexOf(TP[i-1])>=0;}).map(function(p){return p.t;});
+      out.tail="for the "+(/ or /.test(T)?T:enList(pick));
+    }
+    else if(isTestAct(T)&&!acts.some(isTestAct)&&!TP.some(function(p){return p.obj.length;}))out.tail="for the "+T;
+  }
+  return out;
 }
-function locIsPlace(I){
-  var lw=I.w.filter(function(w){return !/^(upper|lower|no:?)$/i.test(w);}).pop()||"";
-  return /^(deck|decks|ramp|ramps|room|rooms|area|areas|hold|holds|tunnel|side|sides|station|top|bottom|space|spaces|compartment|platform|level|flat|alley|store|workshop|bay|tk|tank|tanks|well|wells|funnel|hull|shell|void|cofferdam|chest|chests|mast|bridge|wing|wings|deckhouse|accommodation)$/i.test(lw);
-}
-// İşin tamamının ifadesi: "Scrubber Aft (Stb) Tower saddle ring top up"
-function jobPhrase(loc,title){
-  var p=enActivityPhrase(locInfo(loc).L,actName(title));
-  if(/ top up works?$/.test(p.text))p.text=p.text.replace(/ works?$/,"");
-  return p;
-}
-function jobTail(loc,title){
-  var t=jobPhrase(loc,title).text||locInfo(loc).L;
-  return t?" for the "+t:"";
-}
-// Eski çağrılar için aynı arayüz
-function stagePhrase(loc,title,text,first){return listPhrase(loc,title,[text],first);}
+// {a,at,tail} + fiil → tam cümle
+function sayLine(p,verb){return p&&p.a?[p.a,verb,p.at,p.tail].filter(Boolean).join(" ")+".":"";}
+// Aşamanın rapor ifadesi, fiilsiz: "Insert plate welding at Bilge Well Det-A (VS-5 MD PS)"
+function stagePhrase(loc,title,text,first){var p=say(loc,title,[text],first);return {text:p?[p.a,p.at,p.tail].filter(Boolean).join(" "):""};}
 
-/* ---------- 3) Cümle ---------- */
+/* ---------- 4) Cümle ---------- */
 function kindSentence(it,list,kind,first){
   var out=[],nm=[];
   list.forEach(function(e){var ov=it.id&&stageOverride(it.id,e.name);if(ov)out.push(ovSentence(ov,kind));else nm.push(e.name);});
-  if(nm.length){var ph=listPhrase(it.job,it.title,nm,first&&!out.length);if(ph.text)out.push(ph.text+" "+enPhraseFor(kind,ph.plural,ph.test)+".");}
+  if(nm.length){var p=say(it.job,it.title,nm,first&&!out.length);if(p&&p.a)out.push(sayLine(p,enPhraseFor(kind,p.plural,p.test)));}
   return out;
 }
 // Sıra: başlayan, süren, biten. Yer adı yalnız ilk cümlede
@@ -1937,17 +2009,16 @@ function claudeOld(j,d){
 /* ---------- Yarının planı ---------- */
 function autoPlan(j,d){
   if(idleSince(j,d))return "";   // 2.39: ara verilen işe "yarın devam edecek" cümlesi yazılmaz
-  var pl=plannedStages(j,d),out=[],y=dayEntry(j.id,d);
+  var pl=plannedStages(j,d),out=[],y=dayEntry(j.id,d),T=jobTitle(j),pm=say(j.loc,T,[T],true,true),p;
   if(pl.length){
-    if(y.tom==="bitecek"){var q=jobPhrase(j.loc,jobTitle(j));if(q.text)out.push(q.text+" will be completed.");}
-    var ph=listPhrase(j.loc,jobTitle(j),pl,!out.length);
-    if(ph.text)out.push(ph.text+" will be "+(ph.test?"carried out":"started")+".");
+    if(y.tom==="bitecek"&&pm)out.push(sayLine(pm,"will be completed"));
+    p=say(j.loc,T,pl,!out.length);
+    if(p&&p.a)out.push(sayLine(p,p.test?"will be carried out":"will start"));
     if(out.length)return enFix(out.join(" "));
   }
-  var k=kindAt(j,d),pm=jobPhrase(j.loc,jobTitle(j));if(!pm.text)return "";
-  var word=y.tom==="bitecek"?"completed":(k==="planned"?"started":"ongoing");
-  if(pm.test&&word!=="ongoing")word="carried out";
-  return enFix(pm.text+" will be "+word+".");
+  if(!pm||!pm.a)return "";
+  var k=kindAt(j,d);
+  return enFix(sayLine(pm,y.tom==="bitecek"?(pm.test?"will be carried out":"will be completed"):k==="planned"?(pm.test?"will be carried out":"will start"):"will continue"));
 }
 
 /* ============================ Fotoğraflar (IndexedDB) ============================ */
@@ -3446,7 +3517,7 @@ function stagePhraseList(j){
 }
 ACT.phrases=function(el){
   var j=job(el.dataset.j),list=stagePhraseList(j);
-  modal('<h3>Aşamaların rapor ifadeleri</h3><p class="hint">Cümle bu ifadeye "has been started", "is ongoing" ya da "has been completed" eklenerek kurulur. Değiştirdiğiniz ifade her gün kullanılır. Boş bırakırsanız otomatiğe döner.</p>'+
+  modal('<h3>Aşamaların rapor ifadeleri</h3><p class="hint">Buraya yazdığınız ifadenin sonuna "has started", "is ongoing" ya da "has been completed" eklenir. Değiştirdiğiniz ifade her gün kullanılır. Boş bırakırsanız otomatiğe döner.</p>'+
     list.map(function(x,i){return '<label><small>'+esc(x.n)+(x.ov?' · elle':'')+'</small><textarea rows="2" lang="en" data-ph="'+i+'">'+esc(x.ov||x.auto)+'</textarea></label>';}).join("")+
     '<button class="btn primary wide" data-m="ok">Kaydet</button><button class="btn wide" data-m="">Vazgeç</button>',function(v,vals){
     if(v!=="ok")return;var n=0;
