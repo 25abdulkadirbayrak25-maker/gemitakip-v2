@@ -360,8 +360,6 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 .jumpbtns button{width:42px;height:42px;opacity:.92;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.94);color:var(--navy);font-size:18px;box-shadow:0 3px 10px rgba(11,31,51,.18)}
 
 /* 2.79 seri atama */
-.burstg{margin:8px 0 12px}
-.burstg .ph{cursor:pointer}
 
 /* 2.82 */
 .sheet .mvhead .mvx,.mvview .mvx{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid #e2e8f0;background:#fff;font-size:18px;color:var(--navy)}
@@ -388,7 +386,7 @@ button.badge{border:0;cursor:pointer;font-family:inherit;min-height:30px}
 <div id="root"></div>
 <script>
 "use strict";
-var APP_VER="2.88";
+var APP_VER="2.89";
 var APP_NAME="GemiTakip v2";
 /* GemiTakip aynı adreste (github.io) çalışır ve aynı hafızayı paylaşır.
    Bu yüzden bütün anahtarlar "ikg_" ile, veritabanı ve önbellek "tersanetakip" adıyla ayrılmıştır. */
@@ -1342,7 +1340,7 @@ function activeEntries(it,d){
 var MINOR_RX=/\b(preparation|preperation|transfer|scaffolding|marking|manhole opening|gas freeing|gas free|protection|protecting|covering|masking)\b/i;
 function minorStage(e){return MINOR_RX.test(e.name||"")||MINOR_RX.test(e.gname||"")&&/preparation|preperation/i.test(e.gname||"");}
 /* 2.61: yazım düzeltmeleri ve ardışık ünite numaralarının kısaltılması: "No:1, 2, 3 … and 9 units" → "No:1 to 9 units" */
-var EN_TYPO={dismountig:"dismounting",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",raild:"rail",railes:"rails",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
+var EN_TYPO={dismountig:"dismounting",weater:"weather",mountig:"mounting",renewimg:"renewing",renewin:"renewing",maitenance:"maintenance",maintance:"maintenance",founsation:"foundation",fundation:"foundation",instalation:"installation",cleanning:"cleaning",weldig:"welding",paintng:"painting",inspecton:"inspection",dismantlig:"dismantling",preperation:"preparation",peneration:"penetration",raild:"rail",railes:"rails",penetraton:"penetration",flourescent:"fluorescent",montage:"mounting",pheriperal:"peripheral",seperator:"separator",maintanance:"maintenance",maintenence:"maintenance"};
 function enTypo(t){return String(t||"").replace(/[A-Za-z]+/g,function(w){var f=EN_TYPO[w.toLowerCase()];if(!f)return w;return w.charAt(0)===w.charAt(0).toUpperCase()?f.charAt(0).toUpperCase()+f.slice(1):f;});}
 function enFix(t){
   t=enTypo(t);
@@ -1503,49 +1501,73 @@ function stNorm(n){
    2) actParts  : aşama adları tek ifadeye dönüşür
    3) say       : yer ve iş adı ifadeye edatla bağlanır
    4) markLines : fiil eklenir: "has started / is ongoing / has been completed"
-   Değişmez kural: bugün "Başladı" ya da "Devam ediyor" işaretlenen aşama her zaman cümlededir.
-   Kısaltma yalnız önceki günlerden süren ve bugün biten aşamalarda yapılır. */
+   Değişmez kural (2.89): bugün işaretlenen her aşama cümlededir; başlayan, süren ya da biten fark etmez. */
 
 /* ---------- 1) Seçim ---------- */
 function isDis(e){return /\b(dismounting|dismantling|disassembly|dismountig)\b/i.test(e.name||"");}
 // Kendinden sonraki işin ön koşulu olan aşamalar: sonraki iş yazılıyorsa bunlar zaten anlaşılır
 function isPre(e){return isDis(e)||/\b(removal|removing|opening|draining|access|arrangement|retraction)$/i.test(noPar(e.name));}
 function isMount(e){return /\b(mounting|reassembly|installation|fitting|assembly|refitting)\b/i.test(e.name||"")&&!isDis(e);}
-// Döner: {S:başlayan, O:süren, D:biten, omit:bugün işaretlenip yazılmayan}
+// Döner: {S:başlayan, O:süren, D:biten, omit:yazılmayan}
+// full: true = hepsi, "k" = kısa. Boşsa 1 Ocak 2027'den itibaren işaretlenen her aşama yazılır; eski günlerin cümlesi değişmez
+var ALL_MARKS_FROM="2027-01-01";
 function pickMarks(it,d,kind,full){
   var act=activeEntries(it,d);if(!act.length)return null;
+  if(full==="k"||full!==true&&d<ALL_MARKS_FROM)return pickShort(act,d,kind);
+  var st=function(e){return e.status==="started";},run=act.filter(function(e){return e.status!=="tamam";});
+  // Önceki günden "Devam ediyor" kalmış söküm, taşıma ve hazırlık aşaması, ondan sonraki aşama bugün işaretlendiyse yazılmaz:
+  // "Mounting has started. Dismounting is ongoing." gibi çelişki olmasın. Kartta "Ekle" ile yazdırılabilir
+  var old=full===true?[]:run.filter(function(e){return !e.today&&(isPre(e)||minorStage(e))&&act.some(function(x){return x.today&&x.idx>e.idx;});});
+  run=run.filter(function(e){return old.indexOf(e)<0;});
+  return {S:run.filter(st),O:run.filter(function(e){return !st(e);}),D:act.filter(function(e){return e.status==="tamam";}),omit:old};
+}
+// 2.88'e kadarki kısa yazım; "Kısa yaz" düğmesi ve eski günler için
+function pickShort(act,d,kind){
   var run=act.filter(function(e){return e.status!=="tamam";}),done=act.filter(function(e){return e.status==="tamam";});
   var S,O,D;
-  if(full){S=run.filter(function(e){return e.status==="started";});O=run.filter(function(e){return e.status!=="started";});D=done;}
-  else{
-    var fresh=run.filter(function(e){return e.today;}),nw=fresh.filter(function(e){return e.status==="started"||e.first===d;});
-    // önceki günlerden sürenler, bugün yeni başlayan bir aşama varsa yazılmaz; bugün yeniden işaretlenen yazılır
-    var keep=run.filter(function(e){return e.today||!nw.length;});
-    S=keep.filter(function(e){return e.status==="started";});O=keep.filter(function(e){return e.status!=="started";});
-    var major=act.some(function(e){return !minorStage(e);});
-    // 2.64: aynı grupta kaynak bugün başladıysa, bugün biten fitting ayrıca yazılmaz
-    var weldG={};S.forEach(function(e){if(e.gname&&/weld/i.test(e.name))weldG[e.gname]=1;});
-    D=done.filter(function(e){return !(major&&minorStage(e))&&!(e.gname&&weldG[e.gname]&&/fitting|fit-up|fit up/i.test(e.name));});
-    var last=nw.length?Math.max.apply(null,nw.map(function(e){return e.idx;})):-1;
-    if(nw.length){
-      // sıradaki aşama bugün başladıysa ondan önce biten hazırlık, sökme ve ölçümler anlaşılır; sonrasındakiler yazılır.
-      // İş bugün başladıysa ya da öncekiler ikiden çoksa yalnız başlayan aşama kalır
-      var before=D.filter(function(e){return e.idx<last&&!isTestAct(actName(e.name));}),core=before.filter(function(e){return !isPre(e);});
-      if(kind==="commenced"||core.length>2)before=[];
-      D=before.concat(D.filter(function(e){return e.idx>last;}));
-    }
-    var fit=D.some(isMount);
-    D=D.filter(function(e){
-      if(!isPre(e)||fit&&/dismount|dismantl|disassembl|remov/i.test(e.name))return true;   // söküm ve montaj aynı gün bittiyse ikisi de yazılır
-      var next=function(x){return x!==e&&x.idx>e.idx&&!isPre(x)&&!minorStage(x);};
-      return !(last>e.idx||D.some(next)||isDis(e)&&keep.some(function(x){return next(x)&&!isMount(x);}));
-    });
-    // markalama, yanında başka bir aşama yazılıyorsa listeden düşer
-    var mk=function(e){return !/^marking$/i.test(e.name.trim());};
-    if(S.concat(O,D).some(mk)){D=D.filter(mk);O=O.filter(function(e){return e.today||mk(e);});}
+  var fresh=run.filter(function(e){return e.today;}),nw=fresh.filter(function(e){return e.status==="started"||e.first===d;});
+  // önceki günlerden sürenler, bugün yeni başlayan bir aşama varsa yazılmaz; bugün yeniden işaretlenen yazılır
+  var keep=run.filter(function(e){return e.today||!nw.length;});
+  S=keep.filter(function(e){return e.status==="started";});O=keep.filter(function(e){return e.status!=="started";});
+  var major=act.some(function(e){return !minorStage(e);});
+  // 2.64: aynı grupta kaynak bugün başladıysa, bugün biten fitting ayrıca yazılmaz
+  var weldG={};S.forEach(function(e){if(e.gname&&/weld/i.test(e.name))weldG[e.gname]=1;});
+  D=done.filter(function(e){return !(major&&minorStage(e))&&!(e.gname&&weldG[e.gname]&&/fitting|fit-up|fit up/i.test(e.name));});
+  var last=nw.length?Math.max.apply(null,nw.map(function(e){return e.idx;})):-1;
+  if(nw.length){
+    // sıradaki aşama bugün başladıysa ondan önce biten hazırlık, sökme ve ölçümler anlaşılır; sonrasındakiler yazılır.
+    // İş bugün başladıysa ya da öncekiler ikiden çoksa yalnız başlayan aşama kalır
+    var before=D.filter(function(e){return e.idx<last&&!isTestAct(actName(e.name));}),core=before.filter(function(e){return !isPre(e);});
+    if(kind==="commenced"||core.length>2)before=[];
+    D=before.concat(D.filter(function(e){return e.idx>last;}));
   }
+  var fit=D.some(isMount);
+  D=D.filter(function(e){
+    if(!isPre(e)||fit&&/dismount|dismantl|disassembl|remov/i.test(e.name))return true;   // söküm ve montaj aynı gün bittiyse ikisi de yazılır
+    var next=function(x){return x!==e&&x.idx>e.idx&&!isPre(x)&&!minorStage(x);};
+    return !(last>e.idx||D.some(next)||isDis(e)&&keep.some(function(x){return next(x)&&!isMount(x);}));
+  });
+  // markalama, yanında başka bir aşama yazılıyorsa listeden düşer
+  var mk=function(e){return !/^marking$/i.test(e.name.trim());};
+  if(S.concat(O,D).some(mk)){D=D.filter(mk);O=O.filter(function(e){return e.today||mk(e);});}
   var used=S.concat(O,D);
   return {S:S,O:O,D:D,omit:act.filter(function(e){return e.today&&used.indexOf(e)<0;})};
+}
+/* 2.89: biten işte o gün tek tek işaretlenen aşamalar. "Tümünü tamamla" bütün aşamaları aynı anda işaretler; o dokunuş işin kendisini bitirir,
+   aşamaları ayrıca yazılmaz. İşin adında zaten geçen aşama da tekrar edilmez: "Cleaning and painting … have been completed." */
+function handDone(j,d,D){
+  var t=index().t[j.id]||{},g={},l=[];
+  jobStages(j).forEach(function(s){g[s.id]=s.g||s.id;(t[s.id]||[]).forEach(function(r){if(r.d===d&&r.s==="tamam")l.push({id:s.id,u:r.u||0});});});
+  l.sort(function(a,b){return a.u-b.u;});
+  var bulk={},i=0;
+  while(i<l.length){
+    var k=i;while(k+1<l.length&&l[k+1].u-l[k].u<400)k++;
+    var c=l.slice(i,k+1),gs={};c.forEach(function(x){gs[g[x.id]]=1;});
+    if(Object.keys(gs).length>1)c.forEach(function(x){bulk[x.id]=1;});
+    i=k+1;
+  }
+  var T=actName(jobTitle(j)),parts=[T].concat(titleParts(jobTitle(j)).map(function(p){return p.t;})).map(lowEn);
+  return D.filter(function(e){return !e.ids.every(function(id){return bulk[id];})&&parts.indexOf(lowEn(noPar(actName(e.name))))<0;});
 }
 
 /* ---------- 2) İfade ---------- */
@@ -1688,6 +1710,8 @@ function mergeSame(g){
   if(!n||!PRE_END.test(h[0][n-1]))return mergeStageNames(g);
   return h[0].slice(0,n).join(" ")+" "+enList(h.map(function(x){return x.slice(n).join(" ");}))+" "+g[0].split(" ").pop();
 }
+// "1st coat and 2nd coat painting" → "1st and 2nd coat painting"
+function coatOnce(t){return / coat painting$/.test(t)?t.replace(/ coat(?=, | and )/g,""):t;}
 // "blasting and painting" iki iştir, listede ayrılır; "gasket and O-ring renewing" tek iştir, bölünmez
 function splitActs(x){
   var m=/^(.*?) and (.*)$/.exec(noPar(x)===x&&!/ for .* and | (?:of|to|between) the /.test(x)?x:"");
@@ -1723,7 +1747,7 @@ function actParts(names){
     var k=enHeadWord(noPar(n)).toLowerCase(),g=by[(n.indexOf(" ")<0?"·":"")+k];
     if(g.length>1&&enIsAction(k)&&!g.some(function(x){return /\band\b|&|,|\(/i.test(x)||x.split(" ").length<2||EN_PREP.test(x);})){
       low.forEach(function(x,q){if(g.indexOf(x)>=0)used[q]=1;});
-      out.push({t:mergeSame(g),one:true,last:g[g.length-1]});
+      out.push({t:coatOnce(mergeSame(g)),one:true,last:g[g.length-1]});
     }else out.push({t:n,one:false});
   });
   var plain=sharePrefix(out);
@@ -1946,14 +1970,17 @@ function markLines(it,sel,withLoc){
 }
 function autoLine(j,d){
   if(isGeneralView(j))return "General views of the "+(j.loc||"area")+" are shown in the photos below.";
-  var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={},full=!!dayEntry(j.id,d).full;
+  var it=viewItem(j,d),kind=kindAt(j,d),parts=[],seen={},full=dayEntry(j.id,d).full;
   if(kind==="planned")return limitSentences(j,d).join(" ");
   function add(x){var k=(x||"").trim().toLowerCase();if(k&&!seen[k]){seen[k]=1;parts.push(x.trim());}}
   if(kind==="completed"||kind==="waiting"){
     // biten iş tek cümle: "HFO TK 34 cleaning has been completed."
     var ms=itemMainSentence(it,kind),se=pickMarks(it,d,kind,true);
     if(ms)add(ms);
-    if(se&&kind==="completed"&&(full||!ms))markLines(it,se,!ms).forEach(add);
+    if(se&&kind==="completed"){
+      if(ms&&full!==true)se=full==="k"||d<ALL_MARKS_FROM?null:{S:[],O:[],D:handDone(j,d,se.D)};
+      if(se)markLines(it,se,!ms).forEach(add);
+    }
   }else{
     var sel=pickMarks(it,d,kind,full),ls=sel?markLines(it,sel,true):[];
     if(ls.length)ls.forEach(add);else add(itemMainSentence(it,kind));
@@ -1961,11 +1988,11 @@ function autoLine(j,d){
   limitSentences(j,d).forEach(add);
   return enFix(parts.join(" "));
 }
-// Bugün işaretlenip cümleye yazılmayan aşamalar (kartta gösterilir)
+// Cümleye yazılmayan aşamalar (kartta gösterilir)
 function omittedMarks(j,d){
-  if(isGeneralView(j)||dayEntry(j.id,d).full)return [];
+  var full=dayEntry(j.id,d).full;if(isGeneralView(j)||full===true)return [];
   var k=kindAt(j,d);if(k!=="commenced"&&k!=="ongoing")return [];
-  var sel=pickMarks(viewItem(j,d),d,k,false);
+  var sel=pickMarks(viewItem(j,d),d,k,full);
   return sel?sel.omit.map(function(e){return e.name;}):[];
 }
 
@@ -2198,7 +2225,7 @@ function addPhotoFiles(files,sid,jid,d,onProgress){
         // 2.60: dosya adı ve boyu saklanır, aynı fotoğraf tekrar eklenince uyarılır; EXIF yoksa saat dosya adından okunur
         var rec={s:sid,j:jid||"",d:pd,ts:(ms||nameTs(f.name)||f.lastModified||Date.now()),dv:devId(),fn:f.name||"",sz:f.size||0};if(!jid&&img.height>img.width)rec.rot=90;
         put("p:"+id,rec);ok++;
-        if(typeof fpFromImage==="function")fpFromImage(id,img);if(img.close)img.close();days[pd]=(days[pd]||0)+1;
+        if(img.close)img.close();days[pd]=(days[pd]||0)+1;
       },function(e){if(img.close)img.close();throw e;});
     });
   }
@@ -2464,6 +2491,45 @@ function emRun(rgb){return emStart().then(function(w){return new Promise(functio
 function emPack(f){var mx=0,i;for(i=0;i<f.length;i++)if(f[i]>mx)mx=f[i];var q=new Int8Array(f.length);if(mx>0)for(i=0;i<f.length;i++)q[i]=Math.round(f[i]/mx*127);return q;}
 function emNorm(q){var s=0;for(var i=0;i<q.length;i++)s+=q[i]*q[i];return Math.sqrt(s)||1;}
 function emSim(a,b){var qa=EM[a],qb=EM[b];if(!qa||!qb)return null;var s=0;for(var i=0;i<qa.length;i++)s+=qa[i]*qb[i];return s/(EM_N[a]*EM_N[b]);}
+/* 2.89: izler, aynı işin fotoğraflarını birbirine yaklaştıran bir dönüşümden geçirilir. Dönüşüm, işlere atılmış 3.300 fotoğraftan öğrenildi;
+   "model/pr1.bin" (0,25 MB) bir kez iner, cihazda saklanır. Yoksa ham izlerle devam edilir. */
+var PR=null,PR_T=0,PR_D=192,PZ={};
+function prParse(buf){
+  var D=PR_D,n=D*1280;if(!buf||buf.byteLength!==D*8+n)return null;
+  var b=new Float32Array(buf,0,D),s=new Float32Array(buf,D*4,D),q=new Int8Array(buf,D*8,n),w=new Float32Array(n);
+  for(var i=0;i<n;i++)w[i]=q[i]*s[i%D];
+  return {b:b,w:w};
+}
+function prLoad(){
+  if(PR)return Promise.resolve(PR);
+  return idbGet("kv","model:pr1").then(function(b){
+    if(b||!navigator.onLine||Date.now()-PR_T<600000)return b;
+    PR_T=Date.now();
+    return fetch("model/pr1.bin",{cache:"no-store"}).then(function(r){return r.ok?r.arrayBuffer():null;}).then(function(ab){
+      if(!prParse(ab))return null;
+      netCount("down",ab.byteLength);return idbPut("kv","model:pr1",ab).then(function(){return ab;});
+    });
+  }).then(function(b){if(b&&!PR){PR=prParse(b);PZ={};}return PR;}).catch(function(){return null;});
+}
+// Fotoğrafın karşılaştırma vektörü {v,n}; izi yoksa null
+function emVec(id){
+  var q=EM[id];if(!q)return null;
+  if(!PR)return {v:q,n:EM_N[id]};
+  if(PZ[id])return PZ[id];
+  var D=PR_D,w=PR.w,b=PR.b,o=new Float32Array(D),nn=EM_N[id],s=0,i,k,x,at;
+  for(k=0;k<D;k++)o[k]=-b[k];
+  for(i=0;i<1280;i++){if(!q[i])continue;x=q[i]/nn;at=i*D;for(k=0;k<D;k++)o[k]+=x*w[at+k];}
+  for(k=0;k<D;k++)s+=o[k]*o[k];
+  return PZ[id]={v:o,n:Math.sqrt(s)||1};
+}
+// Vektörler arka planda hazırlanır; her adım 12 ms sürer, ekran donmaz
+function prWarm(ids){
+  if(!PR)return Promise.resolve();
+  var todo=(ids||Object.keys(EM)).filter(function(id){var p;return EM[id]&&!PZ[id]&&(ids||(p=get("p:"+id))&&p.j);}),i=0;
+  return new Promise(function(res){
+    (function step(){var t=Date.now();while(i<todo.length&&Date.now()-t<(ids?40:12))emVec(todo[i++]);if(i<todo.length)setTimeout(step,ids?0:40);else res();})();
+  });
+}
 var EM_ALL=null;
 function emLoadAll(){
   if(EM_ALL)return EM_ALL;
@@ -2491,6 +2557,7 @@ function emIndexAll(onTick){
   if(EM_STATE.busy)return Promise.resolve();
   EM_STATE.busy=true;
   return Promise.all([emLoadAll(),idbKeys("thumb")]).then(function(r){
+    prLoad().then(function(){prWarm();});
     var live={};Object.keys(DB.r).forEach(function(k){if(k.indexOf("p:")===0&&!DB.r[k].x)live[k.slice(2)]=1;});
     // önce havuz, sonra işlerdeki en yeni fotoğraflar
     var todo=r[1].filter(function(id){return live[id]&&!EM[id];});
@@ -3546,7 +3613,11 @@ ACT.frompool=function(el){
   if(!pool.length){toast("Bu günün havuzunda fotoğraf yok");return;}
   pool=pool.slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);});
   // 2.28: kaydet düğmesi hep altta görünür; her fotoğrafta büyütme düğmesi
-  modal('<div class="mvhead"><h3>Havuzdan seçin</h3><p class="pkjob">→ <b>'+esc(j.loc)+'</b> · '+esc(jobTitle(j))+'</p></div><p class="hint">Büyütmek için ⤢</p>'+(from?'<p class="warnline">'+esc(ship(j.s).name)+' havuzu boş. Bu fotoğraflar '+esc(ship(from).name)+' havuzunda; seçtiklerin bu işe ve gemiye geçer.</p>':'')+'<button class="btn wide" data-pickall="1">Hepsini seç</button>'+timeGroups(pool).map(function(g){return '<div class="phgrp"><span>'+g.label+' · '+g.items.length+' foto</span><button class="link" type="button" data-pickgrp="'+g.items.map(function(x){return x.id;}).join(",")+'">Grubu seç</button></div><div class="pgrid">'+g.items.map(function(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}).join("")+'</div>';}).join("")+
+  function pkCell(p){return '<div class="ph"><button class="th" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" data-pick="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span><button class="zm" data-zoom="'+p.id+'" aria-label="Büyüt">⤢</button></div>';}
+  modal('<div class="mvhead"><h3>Havuzdan seçin</h3><p class="pkjob">→ <b>'+esc(j.loc)+'</b> · '+esc(jobTitle(j))+'</p></div><p class="hint">Büyütmek için ⤢</p>'+(from?'<p class="warnline">'+esc(ship(j.s).name)+' havuzu boş. Bu fotoğraflar '+esc(ship(from).name)+' havuzunda; seçtiklerin bu işe ve gemiye geçer.</p>':'')+
+    // 2.89: bu işe en çok benzeyenler en üstte; altında bütün havuz saat sırasıyla durur
+    (pool.length>6?'<p class="lbl">Bu işe en çok benzeyenler</p><div id="pk-sug"><div class="pgrid pkwait">'+new Array(7).join('<div class="ph"><div class="th"></div></div>')+'</div></div><p class="lbl">Bütün havuz ('+pool.length+')</p>':'')+
+    '<button class="btn wide" data-pickall="1">Hepsini seç</button>'+timeGroups(pool).map(function(g){return '<div class="phgrp"><span>'+g.label+' · '+g.items.length+' foto</span><button class="link" type="button" data-pickgrp="'+g.items.map(function(x){return x.id;}).join(",")+'">Grubu seç</button></div><div class="pgrid">'+g.items.map(pkCell).join("")+'</div>';}).join("")+
     '<div class="mfoot"><button class="btn primary" data-m="ok" id="pk-ok">İşe kaydet</button><button class="btn" id="pk-rot" type="button">↻ Çevir</button><button class="btn" data-m="">Vazgeç</button></div>',function(v){
     if(!v)return;var ids=Object.keys(sel).filter(function(k){return sel[k];});
     ids.forEach(function(id){patch("p:"+id,{j:j.id,s:j.s});});if(ids.length){touchJobDay(j.id,d);toast(ids.length+" fotoğraf işe eklendi");}saveNow();render(true);
@@ -3554,12 +3625,17 @@ ACT.frompool=function(el){
   var M=$("#modal");
   function count(){var n=pool.filter(function(p){return sel[p.id];}).length;var b=$("#pk-ok");if(b)b.textContent=n?"İşe kaydet ("+n+")":"İşe kaydet";
     var a=M.querySelector("[data-pickall]");if(a)a.textContent=n===pool.length?"Seçimi kaldır":"Hepsini seç";}
-  function mark(id){var t=M.querySelector('[data-pick="'+id+'"]');if(t)t.parentNode.classList.toggle("sel",!!sel[id]);}
+  // 2.89: aynı fotoğraf hem benzeyenlerde hem havuzda durabilir; ikisi birlikte işaretlenir ve çevrilir
+  function mark(id){M.querySelectorAll('[data-pick="'+id+'"]').forEach(function(t){t.parentNode.classList.toggle("sel",!!sel[id]);});}
+  function turn(id){var r=rotOf(id);M.querySelectorAll('[data-th="'+id+'"]').forEach(function(t){t.style.transform=r?"rotate("+r+"deg)":"";});}
+  if($("#pk-sug"))suggestPool(j,d,pool).then(function(l){var box=$("#pk-sug");if(!box||!M.isConnected)return;
+    box.innerHTML=l.length?'<div class="pgrid">'+l.map(pkCell).join("")+'</div>':'<p class="hint">Fotoğraflar henüz tanınmadı.</p>';l.forEach(function(x){mark(x.id);});paintThumbs();
+  }).catch(function(){var box=$("#pk-sug");if(box)box.innerHTML='<p class="hint">Hesaplanamadı.</p>';});
   M.addEventListener("click",function(e){
     var z=e.target.closest("[data-zoom]");if(z){zoomPick(z.getAttribute("data-zoom"));return;}
     if(e.target.closest("#pk-rot")){var ids=pool.filter(function(p){return sel[p.id];}).map(function(p){return p.id;});
       if(!ids.length){toast("Önce çevrilecek fotoğrafları seçin");return;}
-      rotatePhotos(ids);ids.forEach(function(id){var t=M.querySelector('[data-th="'+id+'"]');if(t)t.style.transform=rotOf(id)?"rotate("+rotOf(id)+"deg)":"";});return;}
+      rotatePhotos(ids);ids.forEach(turn);return;}
     var pg=e.target.closest("[data-pickgrp]");
     if(pg){var gi=pg.getAttribute("data-pickgrp").split(","),gon=!gi.every(function(id){return sel[id];});gi.forEach(function(id){sel[id]=gon;mark(id);});pg.textContent=gon?"Grubu bırak":"Grubu seç";count();return;}
     var all=e.target.closest("[data-pickall]");
@@ -3581,7 +3657,7 @@ ACT.frompool=function(el){
       var b=e.target.closest("[data-v]");if(!b)return;var v=b.getAttribute("data-v");
       if(v==="close")o.remove();
       else if(v==="sel"){var pid=ids[i];sel[pid]=!sel[pid];mark(pid);count();show();}
-      else if(v==="rot"){var rid=ids[i];rotatePhotos([rid]);var t=M.querySelector('[data-th="'+rid+'"]');if(t)t.style.transform=rotOf(rid)?"rotate("+rotOf(rid)+"deg)":"";var r=rotOf(rid);img.style.transform=r?"rotate("+r+"deg)":"";}
+      else if(v==="rot"){var rid=ids[i];rotatePhotos([rid]);turn(rid);var r=rotOf(rid);img.style.transform=r?"rotate("+r+"deg)":"";}
       else{i=(i+(+v)+ids.length)%ids.length;show();}
     });
     show();
@@ -4434,167 +4510,158 @@ document.addEventListener("click",function(e){
   VIEW.q="";if(location.hash==="#/cal"){e.preventDefault();render();}
 },true);
 
-/* ============================ Fotoğraf önerisi (2.13) ============================
-   Havuzdaki fotoğrafın hangi işe ait olduğunu üç ipucuyla tahmin eder, hepsi cihazda ve internetsiz:
-   1. Görüntü izi: iki gemide işlere atılmış bütün fotoğraflara benzerlik. Her atama yeni örnek olur; öğrenme kendiliğinden sürer.
-   2. Seri: birkaç dakika arayla çekilen ve birbirine benzeyen fotoğraflar tek grup sayılır.
-   3. Saat yakınlığı: aynı gün o saatlerde aynı işe atılmış fotoğraf ya da o işte işaretlenmiş aşama varsa öne çıkar.
-   İz yalnız bu cihazda tutulur (IndexedDB "kv", anahtar fp:<id>); Drive'a gitmez. */
-var FP={},FP_N=32;
-// İz: 9x8 parlaklık farkı (64 bit), 4x4 ortalama renk, 16 kutulu renk dağılımı
-function fpCompute(src){
-  var cv=document.createElement("canvas");cv.width=FP_N;cv.height=FP_N;
-  var g=cv.getContext("2d");g.drawImage(src,0,0,FP_N,FP_N);
-  var px=g.getImageData(0,0,FP_N,FP_N).data;
-  var sm=document.createElement("canvas");sm.width=9;sm.height=8;
-  var g2=sm.getContext("2d");g2.drawImage(src,0,0,9,8);
-  var q=g2.getImageData(0,0,9,8).data,lum=[],h="";
-  for(var i=0;i<72;i++)lum.push(q[i*4]*0.299+q[i*4+1]*0.587+q[i*4+2]*0.114);
-  for(var y=0;y<8;y++)for(var x=0;x<8;x++)h+=lum[y*9+x]>lum[y*9+x+1]?"1":"0";
-  var grid=[],hist=[],k;
-  for(k=0;k<16;k++)hist.push(0);
-  for(var gy=0;gy<4;gy++)for(var gx=0;gx<4;gx++){
-    var r=0,gg=0,b=0,n=0;
-    for(y=gy*8;y<gy*8+8;y++)for(x=gx*8;x<gx*8+8;x++){var o=(y*FP_N+x)*4;r+=px[o];gg+=px[o+1];b+=px[o+2];n++;}
-    grid.push(Math.round(r/n),Math.round(gg/n),Math.round(b/n));
-  }
-  for(i=0;i<FP_N*FP_N;i++){
-    var R=px[i*4]/255,G=px[i*4+1]/255,B=px[i*4+2]/255,mx=Math.max(R,G,B),mn=Math.min(R,G,B),c=mx-mn;
-    if(c<0.12||mx<0.15){hist[12+Math.min(3,Math.floor(mx*4))]+=1;continue;}   // renksiz: 4 parlaklık kutusu
-    var hu=mx===R?((G-B)/c+6)%6:mx===G?(B-R)/c+2:(R-G)/c+4;
-    hist[Math.min(11,Math.floor(hu*2))]+=1;
-  }
-  var tot=FP_N*FP_N;hist=hist.map(function(v){return Math.round(v/tot*1000)/1000;});
-  return {h:h,g:grid,c:hist};
-}
-function fpFromImage(id,img){
-  try{var f=fpCompute(img);FP[id]=f;idbPut("kv","fp:"+id,f).catch(function(){});}catch(e){}
-}
-// İz önce bellekten, sonra cihazdaki kayıttan, yoksa küçük resimden çıkarılır. Küçük resim yoksa null.
-function fpOf(id){
-  if(FP[id])return Promise.resolve(FP[id]);
-  return idbGet("kv","fp:"+id).then(function(f){
-    if(f){FP[id]=f;return f;}
-    return thLimit(function(){return idbGet("thumb",id);}).then(function(u){
-      if(!u)return null;
-      return loadImage(dataUrlToBlob(u)).then(function(img){var f=fpCompute(img);if(img.close)img.close();FP[id]=f;idbPut("kv","fp:"+id,f).catch(function(){});return f;});
-    });
-  }).catch(function(){return null;});
-}
-// Cihazdaki bütün izler oturum başına bir kez topluca okunur (binlerce fotoğrafta tek tek okumak yavaş)
-var FP_ALL=null;
-function fpLoadAll(){
-  if(FP_ALL)return FP_ALL;
-  var r=IDBKeyRange.bound("fp:","fp:\uffff");
-  FP_ALL=Promise.all([idbReq("kv","readonly",function(o){return o.getAllKeys(r);}),idbReq("kv","readonly",function(o){return o.getAll(r);})]).then(function(a){
-    a[0].forEach(function(k,i){if(!FP[k.slice(3)])FP[k.slice(3)]=a[1][i];});
-  }).catch(function(){FP_ALL=null;});
-  return FP_ALL;
-}
-// Benzerlik 0..1
-function fpSim(a,b){
-  if(!a||!b)return 0;
-  var ham=0,i;for(i=0;i<64;i++)if(a.h[i]!==b.h[i])ham++;
-  var s1=Math.max(0,(1-ham/64-0.5)*2);              // rastgele iki resim yaklaşık yarı yarıya tutar
-  var dg=0;for(i=0;i<48;i++)dg+=Math.abs(a.g[i]-b.g[i]);
-  var s2=Math.max(0,1-dg/48/255*3);
-  var s3=0;for(i=0;i<16;i++)s3+=Math.min(a.c[i],b.c[i]);
-  return 0.3*s1+0.35*s2+0.35*s3;
-}
-var SERI_SN=150,SERI_BENZER=0.42;
-// 2.13a: işin iki gemide ortak anahtarı (gemiler sister ship, işler çoğunlukla aynı)
+/* ============================ Fotoğraf önerisi (2.89) ============================
+   Seçilen fotoğraf hangi işe ait, bir işe ait fotoğraflar havuzda hangileri? Hesap cihazda, internetsiz yapılır.
+   Her iş için 17 ipucu hesaplanır; ağırlıkları 23 Aralık – 1 Ocak arasındaki 1.309 gerçek atamadan öğrenildi.
+   Ölçüm, her atamadan hemen önceki kayıtlarla yapıldı: ilk öneri %42'den %68'e, ilk altı %79'dan %86'ya çıktı.
+   2.88'e kadar az önce fotoğraf atılan iş öne alınıyordu. Oysa bir işin fotoğrafları birlikte seçildiği için
+   sıradaki fotoğraf çoğunlukla BAŞKA bir işindir; "got" ipucunun ağırlığı bu yüzden eksidir. */
 /* 2.79: iki gemide adı yazım ya da boşluk farkıyla değişmiş iş aynı sayılır: "Maitenance" = "Maintenance", "Pistons(2pcs)" = "Pistons (2 pcs)" */
 var KEY_FIX={maitenance:"maintenance",renewimg:"renewing",dismountig:"dismounting",preperation:"preparation",flourescent:"fluorescent",montage:"mounting"};
 function keyPart(s){return norm(s).replace(/[a-zçğıöşü]+/g,function(w){return KEY_FIX[w]||w;}).replace(/pcs?\b/g,"").replace(/[^a-z0-9çğıöşü]+/g,"");}
 function jobKey(j){return keyPart(j.loc)+"|"+keyPart(j.title);}
-// Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
-// Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
-/* 2.66: öneri hesabı iki parçaya ayrıldı; havuz sayfası da "İşe at" penceresi de aynı hesabı kullanır */
-function sugCtx(sid,d){
-  var ix=index(),cand={},today={},byKey={};
-  (ix.bySid[sid]||[]).forEach(function(j){cand[j.id]=j;byKey[jobKey(j)]=j.id;});
-  dayJobs(sid,d).forEach(function(j){today[j.id]=1;});
-  // 2.79: o gün gerçekten aktif işler: başlamış ve bitmemiş, güne eklenmiş, planlı. Yalnız fotoğrafı olduğu için listeye giren sayılmaz.
-  var act={};dayJobs(sid,d,true).forEach(function(j){act[j.id]=1;});
-  // 2.83: önceki bir günde tamamlanmış işler önerilerde geriye düşer
-  var done={},dprev=addDays(d,-1);Object.keys(cand).forEach(function(jid){if(doneOn(cand[jid],dprev))done[jid]=1;});
-  var refs={};Object.keys(cand).forEach(function(jid){refs[jid]=[];});
+// Kardeş işler: aynı başlık, yer yalnız taraf, numara ya da kuyu koduyla ayrılıyor. Hiç fotoğrafı olmayan iş kardeşine benzetilir
+function famKey(j){
+  var l=String(j.loc||"").toLowerCase().replace(/det-?\w?.*$/,"det").replace(/\b(ps|stb|fwd|aft|mid|pme|sme|fore)\b/g,"").replace(/\([^)]*\)/g,"").replace(/no[:.]?\s*\d+(-\d+)?|\d+/g,"#");
+  return l.replace(/[^a-z#]+/g,"")+"|"+keyPart(j.title).replace(/(ing|al)$/,"");
+}
+/* İpuçları, sırasıyla: o gün aktif iş · o gün aşaması işaretlenmiş · önceki gün bitmiş · bugün başlamış · ara verilmiş ·
+   kardeş işlerin fotoğrafına benzerlik · fotoğrafı yoksa kardeşine benzerlik · hiç fotoğrafı yok · işin fotoğrafına benzerlik · benzerlikte sırası ·
+   havuzun öteki fotoğraflarından daha çok benziyor · bugün zaten fotoğrafı var · günde kaç kez fotoğraf atılıyor · son fotoğraf günü ·
+   bugünkü fotoğrafına saat yakınlığı · yakın saatte atananlarla birlikte çekilme geçmişi · son beş günde kaç gün */
+var SUG_W={p:{act:1.227,mk:0.895,done:-1.743,"new":3.437,idle:-0.955,fam:1.569,famno:2.324,noref:1.354,abs:3.191,rk:1.441,hub:5.057,got:-0.689,exp:0.761,lastd:2.407,n30:-0.614,tr:0.301,rec:-1.356},
+  r:{act:1.311,mk:0.802,done:-1.499,"new":3.172,idle:-0.75,fam:1.914,famno:1.987,noref:2.733,abs:3.871,rk:2.379,hub:5.981,got:-0.866,exp:0.857,lastd:1.673,n30:-0.651,tr:0.335,rec:-1.275}};
+var SUG_N=6;   // gösterilen öneri sayısı
+// Bir geminin bir günü için değişmeyen kısım; aynı pencerede birçok fotoğraf için kullanılır
+function sugCtx(sid,d,skip){
+  var ix=index(),jobs=ix.bySid[sid]||[],dprev=addDays(d,-1),off={},act={},keys={},fams={},nk=0,nf=0,out={};
+  (skip||[]).forEach(function(id){out[id]=1;});
+  function gap(x){if(off[x]===undefined)off[x]=x?dayNumber(d,x)-1:9;return off[x];}
+  dayJobs(sid,d,true).forEach(function(j){act[j.id]=1;});
+  var J=jobs.map(function(j){
+    var k=jobKey(j),f=famKey(j),t=ix.t[j.id]||{};
+    if(keys[k]===undefined)keys[k]=nk++;if(fams[f]===undefined)fams[f]=nf++;
+    var mk=Object.keys(t).some(function(s){return t[s].some(function(r){return r.d===d;});});
+    // işin kendi geçmişi
+    var days={},ops=0,ts=[],last=30,rec=0;
+    (ix.ph[j.id]||[]).forEach(function(p){if(out[p.id])return;var g=gap(p.d);if(g===0){if(p.ts)ts.push(p.ts);}else if(g>0)(days[g]=days[g]||[]).push((DB.r["p:"+p.id]||{}).u||0);});
+    var G=Object.keys(days);
+    G.forEach(function(g){g=+g;if(g<last)last=g;if(g<=5)rec++;days[g].sort(function(a,b){return a-b;}).forEach(function(u,i,a){if(!i||u-a[i-1]>1500)ops++;});});
+    return {j:j,k:keys[k],f:fams[f],act:act[j.id]?1:0,mk:mk?1:0,done:doneOn(j,dprev)?1:0,nw:firstActivity(j.id)===d?1:0,idle:idleNow(j,d)?1:0,
+      got:ts.length?1:0,ts:ts,exp:G.length?Math.log(1+ops/G.length):0,lastd:Math.exp(-last/3),rec:rec/5};
+  });
+  // örnekler: iki gemide işlere atılmış bütün fotoğraflar. Öteki gemideki aynı iş bu gemideki karşılığına sayılır
+  var R=[];
   Object.keys(ix.ph).forEach(function(jid){
-    var j=ix.jobs[jid];if(!j)return;
-    var to=cand[jid]?jid:byKey[jobKey(j)];if(!to)return;
-    ix.ph[jid].forEach(function(p){refs[to].push(p);});
+    var j=ix.jobs[jid];if(!j)return;var k=keys[jobKey(j)],f=fams[famKey(j)];if(k===undefined&&f===undefined)return;
+    ix.ph[jid].forEach(function(p){if(out[p.id]||!EM[p.id])return;var g=Math.abs(gap(p.d));R.push({id:p.id,k:k===undefined?-1:k,f:f===undefined?-1:f,w:g<=2?1:g<=6?0.95:0.88});});
   });
-  // aynı gün işlere atılmış fotoğrafların saatleri ve aşama işaretleme saatleri
-  var sameDay=[],marks=[];
-  Object.keys(cand).forEach(function(jid){
-    (ix.ph[jid]||[]).forEach(function(p){if(p.d===d&&p.ts)sameDay.push({j:jid,ts:p.ts,id:p.id});});
+  // aynı gün atananlar ve önceki günlerde 8 dakika içinde birlikte çekilen işler
+  var same=[],byDay={},T={};
+  jobs.forEach(function(j){(ix.ph[j.id]||[]).forEach(function(p){if(out[p.id]||!p.ts)return;if(p.d===d)same.push({j:j.id,ts:p.ts});else if(p.d<d)(byDay[p.d]=byDay[p.d]||[]).push({j:j.id,ts:p.ts});});});
+  Object.keys(byDay).forEach(function(x){
+    var l=byDay[x].sort(function(a,b){return a.ts-b.ts;});
+    for(var a=0;a<l.length;a++)for(var b=a+1;b<l.length&&l[b].ts-l[a].ts<=480000;b++){var p=l[a].j,q=l[b].j;if(p===q)continue;(T[p]=T[p]||{})[q]=(T[p][q]||0)+1;(T[q]=T[q]||{})[p]=(T[q][p]||0)+1;}
   });
-  // 2.50: fotoğrafların %96'sı o gün aşaması işaretlenmiş bir işe ait; bu işler güçlü öne çıkar
-  var marked={};
-  Object.keys(DB.r).forEach(function(k){
-    if(k.indexOf("t:")!==0||DB.r[k].x)return;
-    var a=k.split(":");if(a[3]===d&&cand[a[1]]){marks.push({j:a[1],ts:DB.r[k].u});marked[a[1]]=1;}
-  });
-  return {d:d,cand:cand,today:today,act:act,done:done,refs:refs,sameDay:sameDay,marks:marks,marked:marked};
+  return {d:d,J:J,R:R,nk:nk,nf:nf,same:same,T:T,pool:poolOf(sid,d).filter(function(p){return !out[p.id]&&EM[p.id];}).map(function(p){return p.id;})};
 }
-/* 2.68: gerçek verinle ölçüldü: en güçlü ipucu aynı gün birkaç dakika önce ya da sonra çekilip işe atılmış fotoğraf.
-   Görüntü izi bütün işlere benzer puan veriyordu; artık işler arasındaki farkı sayılıyor, mutlak değeri değil.
-   Aşama işaretleme saati fotoğraf saatini göstermiyor; yalnız "o gün işaretlendi" bilgisi kaldı. */
-function sugScore(c,gids,gts){
-  var sc=[],d=c.d,own={};gids.forEach(function(x){own[x]=1;});
-  Object.keys(c.cand).forEach(function(jid){
-    var vis=0,best=[];
-    // 2.69: fotoğrafın görüntü tanıma izi varsa o kullanılır, yoksa eski renk izi
-    gids.forEach(function(pid){var useEm=!!EM[pid],fa=FP[pid];if(!useEm&&!fa)return;c.refs[jid].forEach(function(r){if(own[r.id])return;
-      var s=useEm?emSim(pid,r.id):(FP[r.id]?fpSim(fa,FP[r.id]):null);if(s===null)return;
-      var gap=r.d?Math.abs(dayNumber(d,r.d)-1):9,w=gap<=2?1:gap<=6?0.93:0.85;best.push(s*w);});});
-    if(best.length){best.sort(function(a,b){return b-a;});var t3=best.slice(0,3);vis=0.6*t3[0]+0.4*t3.reduce(function(a,b){return a+b;},0)/t3.length;}
-    var near=0;
-    c.sameDay.forEach(function(x){if(x.j!==jid||!gts||own[x.id])return;var m=Math.abs(x.ts-gts)/60000;
-      if(m<=3)near=Math.max(near,0.6*(1-m/3));else if(m<=15)near=Math.max(near,0.2*(1-m/15));});
-    // 2.79: 920 etiketli fotoğrafla ölçüldü: o gün aktif işler öne alınır, işaretlenen işler biraz daha
-    sc.push({j:c.cand[jid],near:near,vis:vis,bonus:(c.marked[jid]?0.15:0)+(c.act&&c.act[jid]?0.4:c.today[jid]?0.05:0)-(c.done&&c.done[jid]&&!c.marked[jid]?0.5:0)});
-  });
-  // görüntü: işlerin ortancasından ne kadar yukarıdaysa o kadar puan
-  var vs=sc.filter(function(x){return x.vis>0;}).map(function(x){return x.vis;}).sort(function(a,b){return a-b;});
-  var med=vs.length?vs[Math.floor(vs.length/2)]:0,top=vs.length?vs[vs.length-1]:0,span=Math.max(0.05,top-med);
-  var vw=gids.some(function(id){return EM[id];})?1:0.5;
-  sc.forEach(function(x){x.score=(x.vis>med?vw*(x.vis-med)/span:0)+x.near+x.bonus;});
-  sc.sort(function(a,b){return b.score-a.score;});
-  return sc;
+function vAdd(o,v,n){for(var i=0;i<o.length;i++)o[i]+=v[i]/n;}
+function vDot(a,b){var s=0;for(var i=0;i<a.length;i++)s+=a[i]*b[i];return s;}
+// Örnek vektörleri, işlerin ortalama vektörü ve havuzun toplamı
+function sugVecs(c){
+  if(c.dim)return;
+  var i,k,D=PR?PR_D:1280;c.dim=D;
+  c.R=c.R.filter(function(r){var v=emVec(r.id);if(!v)return false;r.v=v.v;r.n=v.n;return true;});
+  c.C=[];c.ct=[];for(k=0;k<c.nk;k++){c.C.push(null);c.ct.push(0);}
+  c.R.forEach(function(r){if(r.k<0)return;c.ct[r.k]++;vAdd(c.C[r.k]=c.C[r.k]||new Float32Array(D),r.v,r.n);});
+  for(k=0;k<c.nk;k++)if(c.C[k]){var s=Math.sqrt(vDot(c.C[k],c.C[k]))||1;for(i=0;i<D;i++)c.C[k][i]/=s;}
+  c.ps=new Float32Array(D);c.pn={};c.pool.forEach(function(id){var v=emVec(id);if(v){vAdd(c.ps,v.v,v.n);c.pn[id]=1;}});
 }
-// Bir geminin bir günündeki havuz için gruplar ve iş önerileri.
-// Örnek: uygulamadaki bütün fotoğraflar, iki geminin de bütün günleri. Öteki gemideki aynı işin fotoğrafı bu gemideki karşılığına sayılır.
+// Döner: [{j, score, p}] en olasıdan başlayarak; p olasılık
+function sugScore(c,ids,ts){
+  sugVecs(c);
+  var D=c.dim,Q=ids.map(emVec).filter(Boolean),n=c.J.length,q=new Float32Array(D),i,k,own={};ids.forEach(function(x){own[x]=1;});
+  var has=Q.length>0;Q.forEach(function(v){vAdd(q,v.v,v.n*Q.length);});
+  // iş ve kardeş iş başına en benzer üç örnek
+  function top(m){var a=[];for(var x=0;x<m;x++)a.push(null);return a;}
+  function push(a,x,s){var t=a[x];if(!t){a[x]=[s];return;}if(t.length<3)t.push(s);else if(s>t[2])t[2]=s;else return;t.sort(function(x,y){return y-x;});}
+  function mix(t){var s=0;for(var x=0;x<t.length;x++)s+=t[x];return 0.6*t[0]+0.4*s/t.length;}
+  var K=top(c.nk),F=top(c.nf);
+  if(has)c.R.forEach(function(r){if(own[r.id])return;var s=vDot(q,r.v)/r.n*r.w;if(r.k>=0)push(K,r.k,s);if(r.f>=0)push(F,r.f,s);});
+  var m3=c.J.map(function(x){return K[x.k]?mix(K[x.k]):0;}),fm=c.J.map(function(x){return F[x.f]?mix(F[x.f]):0;});
+  // kardeş benzerliği: aktif işlerin ortancasına göre
+  var fa=fm.filter(function(v,x){return c.J[x].act&&v>0;}).sort(function(a,b){return a-b;}),med=fa.length?fa[Math.floor(fa.length/2)]:0,span=Math.max(0.05,(fa[fa.length-1]||0)-med);
+  function rel(v){return fa.length&&v>0?Math.min(1,Math.max(-0.5,(v-med)/span)):0;}
+  var rk=[];m3.map(function(v,x){return x;}).sort(function(a,b){return m3[b]-m3[a];}).forEach(function(x,r){rk[x]=1/(1+r);});
+  // havuzun öteki fotoğrafları bu işe ortalama ne kadar benziyor
+  var hub=null,qn=Math.sqrt(vDot(q,q))||1,m=c.pool.length;
+  if(has){var ps=Float32Array.from(c.ps);ids.forEach(function(id){var v=c.pn[id]&&emVec(id);if(v){m--;for(i=0;i<D;i++)ps[i]-=v.v[i]/v.n;}});
+    if(m>=3)hub=c.C.map(function(C){return C?vDot(q,C)/qn-vDot(ps,C)/m:0;});}
+  var near=ts?c.same.map(function(x){return {j:x.j,g:Math.abs(x.ts-ts)/60000};}).filter(function(x){return x.g<=10;}).sort(function(a,b){return a.g-b.g;}).slice(0,4):[];
+  var w=SUG_W[PR?"p":"r"];
+  var out=c.J.map(function(x,a){
+    var no=c.ct[x.k]?0:1,f=rel(fm[a]),g=1e9,tr=0;
+    if(ts)x.ts.forEach(function(t){g=Math.min(g,Math.abs(t-ts)/60000);});
+    near.forEach(function(y){var v=(c.T[y.j]||{})[x.j.id];if(v)tr+=Math.log(1+v)*Math.exp(-y.g/5);});
+    var s=w.act*x.act+w.mk*x.mk+w.done*x.done+w["new"]*x.nw+w.idle*x.idle+w.fam*f+w.famno*no*f+w.noref*no+w.abs*(K[x.k]?K[x.k][0]:0)+w.rk*rk[a]+w.hub*(hub?hub[x.k]:0)+
+      w.got*(ts?x.got:0)+w.exp*x.exp+w.lastd*x.lastd+w.n30*Math.exp(-g/30)+w.tr*tr+w.rec*x.rec;
+    return {j:x.j,score:s};
+  });
+  out.sort(function(a,b){return b.score-a.score;});
+  var z=0;out.forEach(function(x){z+=x.p=Math.exp(x.score-out[0].score);});out.forEach(function(x){x.p/=z;});
+  return out;
+}
+// İzi olmayan fotoğraflar sırayla tanınır; en çok ms kadar beklenir
+function emNeed(ids,ms,onTick){
+  var todo=ids.filter(function(id){return !EM[id];}),i=0,stop=false;
+  if(!todo.length)return Promise.resolve();
+  var work=(function next(){if(stop||i>=todo.length)return Promise.resolve();if(onTick)onTick(i,todo.length);return emOf(todo[i++]).then(next);})();
+  return Promise.race([work,new Promise(function(r){setTimeout(function(){stop=true;r();},ms);})]).catch(function(){});
+}
+function sugReady(ids,ms,onTick){return Promise.all([emLoadAll(),prLoad()]).then(function(){return emNeed(ids,ms,onTick);});}
+// Gerekli örnek vektörleri ekran donmadan hazırlanır
+function sugWarm(c){return prWarm(c.R.map(function(r){return r.id;}).concat(c.pool));}
+/* "İşe at" penceresi: seçili fotoğraflara öneri */
+function suggestForIds(ids){
+  var first=get("p:"+ids[0]);if(!first)return Promise.resolve([]);
+  ids=ids.slice(0,12);
+  return sugReady(ids.slice(0,3),6000).then(function(){
+    var c=sugCtx(first.s,first.d,ids);
+    return sugWarm(c).then(function(){
+      // fotoğraf zaten bir işteyse o iş önerilmez; başka işe taşınıyor demektir
+      return sugScore(c,ids,first.ts||0).filter(function(x){return x.j.id!==first.j;}).slice(0,SUG_N).filter(function(x,i){return i<3||x.p>0.003;});
+    });
+  });
+}
+/* 2.89: işten havuza. Bu işe en çok benzeyen havuz fotoğrafları. Ölçüm: ortalama 106 fotoğraflık havuzda doğru fotoğraf %85 ilk altıda */
+function suggestPool(j,d,pool){
+  var ids=pool.map(function(p){return p.id;});
+  return sugReady(ids,8000).then(function(){
+    var c=sugCtx(j.s,d);
+    return sugWarm(c).then(function(){
+      return pool.filter(function(p){return EM[p.id];}).map(function(p){var x=sugScore(c,[p.id],p.ts||0).filter(function(y){return y.j.id===j.id;})[0];return {id:p.id,p:x?x.p:0};})
+        .sort(function(a,b){return b.p-a.p;}).slice(0,6);
+    });
+  });
+}
+/* Havuzu dağıtma sayfası: art arda çekilen ve ilk tahmini aynı olan fotoğraflar birlikte gösterilir (ölçümde %90 aynı iş) */
+var SERI_SN=150;
 function poolSuggestions(sid,d,onProgress){
   var pool=poolOf(sid,d).slice().sort(function(a,b){return (a.ts||0)-(b.ts||0);});
   if(!pool.length)return Promise.resolve([]);
-  var c=sugCtx(sid,d);
-  var ids=[];pool.forEach(function(p){ids.push(p.id);});
-  Object.keys(c.refs).forEach(function(jid){c.refs[jid].forEach(function(p){ids.push(p.id);});});
-  var done=0;
-  return Promise.all([fpLoadAll(),emLoadAll().catch(function(){})]).then(function(){ids=ids.filter(function(id){return !FP[id];});}).then(function(){return ids.reduce(function(pr,id){return pr.then(function(){return fpOf(id).then(function(){done++;if(onProgress&&!(done%25))onProgress(done,ids.length);});});},Promise.resolve());}).then(function(){
-    // seri: kısa aralık ve benzerlik; iz yoksa yalnız 60 saniye
-    var groups=[];
-    pool.forEach(function(p,i){
-      var prev=i?pool[i-1]:null,g=groups[groups.length-1];
-      var gap=prev&&p.ts&&prev.ts?Math.abs(p.ts-prev.ts)/1000:1e9;
-      var fa=FP[p.id],fb=prev&&FP[prev.id];
-      var same=prev&&!SPLIT[p.id]&&(fa&&fb?gap<=SERI_SN&&fpSim(fa,fb)>=SERI_BENZER:gap<=60);
-      if(same)g.ids.push(p.id);else groups.push({ids:[p.id],ts:p.ts||0});
+  return sugReady(pool.map(function(p){return p.id;}),600000,function(i,n){if(onProgress&&!(i%5))onProgress(i,n);}).then(function(){
+    var c=sugCtx(sid,d);
+    return sugWarm(c).then(function(){
+      var groups=[];
+      pool.forEach(function(p){
+        var t=sugScore(c,[p.id],p.ts||0)[0],top=t?t.j.id:"",g=groups[groups.length-1];
+        if(g&&!SPLIT[p.id]&&EM[p.id]&&top===g.key&&p.ts&&p.ts-g.last<=SERI_SN*1000){g.ids.push(p.id);g.last=p.ts;}
+        else groups.push({ids:[p.id],ts:p.ts||0,last:p.ts||0,key:EM[p.id]?top:""});
+      });
+      groups.forEach(function(g){g.top=sugScore(c,g.ids.slice(0,12),g.ts).slice(0,3);});
+      return groups;
     });
-    groups.forEach(function(g){g.top=sugScore(c,g.ids,g.ts).slice(0,3);});
-    return groups;
   });
-}
-/* 2.66: "İşe at" penceresi için seçili fotoğraflara öneri. Yalnız seçilen fotoğrafların izi hesaplanır, hızlıdır. */
-function suggestForIds(ids){
-  var first=get("p:"+ids[0]);if(!first)return Promise.resolve([]);
-  var c=sugCtx(first.s,first.d),ts=first.ts||0;
-  return Promise.all([fpLoadAll(),emLoadAll()]).then(function(){
-      // seçilen ilk üç fotoğrafın görüntü izi yoksa şimdi çıkarılır; model yoksa beklemeden eski ize düşülür
-      return Promise.race([Promise.all(ids.slice(0,3).map(function(id){return EM[id]?null:emOf(id);})),new Promise(function(r){setTimeout(r,6000);})]).catch(function(){});
-    }).then(function(){return ids.slice(0,12).reduce(function(pr,id){return pr.then(function(){return FP[id]?null:fpOf(id);});},Promise.resolve());})
-    .then(function(){return sugScore(c,ids.slice(0,12),ts).filter(function(x){return x.score>0.06;}).slice(0,4);});
 }
 /* ---------- Önerilerle dağıtma sayfası: #/dagit/<gemi>/<gün> ---------- */
 function sortPage(sid,d){
@@ -4605,15 +4672,16 @@ function sortPage(sid,d){
 }
 function fillSort(sid,d){
   var box=document.getElementById("sortbox");if(!box)return;
-  poolSuggestions(sid,d,function(i,n){var b=document.getElementById("sortbox");if(b&&n>60)b.innerHTML='<p class="hint">Öneriler hazırlanıyor… '+i+' / '+n+' fotoğraf. İlk seferde uzun sürer, sonra hızlanır.</p>';}).then(function(groups){
+  poolSuggestions(sid,d,function(i,n){var b=document.getElementById("sortbox");if(b)b.innerHTML='<p class="hint">Fotoğraflar tanınıyor… '+i+' / '+n+'</p>';}).then(function(groups){
     box=document.getElementById("sortbox");if(!box||route()[0]!=="dagit")return;
     if(!groups.length){box.innerHTML='<p class="empty">Havuz boş. Bütün fotoğraflar işlerine dağıtıldı.</p><a class="btn primary wide" href="#/day/'+d+'">Güne dön</a>';return;}
     box.innerHTML=groups.map(function(g,gi){
       var key=g.ids.join(",");
       var thumbs='<div class="pgrid">'+g.ids.map(function(id){return '<div class="ph"><button class="th" style="'+rotStyle(id)+'" data-th="'+id+'" data-a="view" data-id="'+id+'" data-list="'+key+'" aria-label="Fotoğrafı aç"></button></div>';}).join("")+'</div>';
       var when=g.ts?new Date(g.ts).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"}):"";
-      var chips=g.top.filter(function(t,i){return i===0||t.score>0.25;}).map(function(t,i){
-        return '<button class="btn'+(i===0&&t.score>0.45?" primary":"")+' wide left" data-a="sort-to" data-ids="'+key+'" data-j="'+t.j.id+'" data-d="'+d+'"><b>'+esc(t.j.loc)+'</b>&nbsp;'+esc(t.j.title)+'</button>';
+      var chips=g.top.filter(function(t,i){return i===0||t.p>0.03;}).map(function(t,i){
+        // koyu düğme: ölçümde bu güvendeki tahminlerin %94'ü doğru çıktı
+        return '<button class="btn'+(i===0&&t.p>=0.8?" primary":"")+' wide left" data-a="sort-to" data-ids="'+key+'" data-j="'+t.j.id+'" data-d="'+d+'"><b>'+esc(t.j.loc)+'</b>&nbsp;'+esc(t.j.title)+'</button>';
       }).join("");
       return '<div class="card pad sortg"><div class="sorth"><b>'+(g.ids.length>1?g.ids.length+" fotoğraf":"1 fotoğraf")+'</b><small>'+when+'</small></div>'+thumbs+
         '<div class="pick">'+chips+'</div><div class="row"><button class="btn" data-a="sort-other" data-ids="'+key+'" data-s="'+sid+'" data-d="'+d+'">Başka iş</button>'+
@@ -4646,41 +4714,6 @@ ACT["sort-other"]=function(el){
   });
 };
 
-/* 2.79: seri atama. Fotoğraflar işe atılınca havuzda aynı dakikalarda çekilmiş diğerleri sorulur.
-   Gerçek veride 1 dakika içindeki ardışık fotoğrafların yarısı aynı işe ait; bu yüzden hepsi otomatik gitmez, sen seçersin.
-   Bir dakika içinde ve görüntüsü çok benzeyenler (ölçümde %77 doğru) hazır işaretli gelir. */
-var BURST_SN=90,BURST_MAX=12;
-function burstCandidates(ids,s,d){
-  var moved={},times=[];ids.forEach(function(id){moved[id]=1;var p=get("p:"+id);if(p&&p.ts)times.push(p.ts);});
-  if(!times.length)return [];
-  var pool=poolOf(s,d).filter(function(p){return !moved[p.id]&&p.ts;}).sort(function(a,b){return a.ts-b.ts;});
-  var inSet={},changed=true,ts=times.slice();
-  // zincir: işe atılan ya da zincire giren bir fotoğrafa 90 saniyeden yakın olanlar
-  while(changed){changed=false;
-    pool.forEach(function(p){if(inSet[p.id])return;if(ts.some(function(t){return Math.abs(t-p.ts)<=BURST_SN*1000;})){inSet[p.id]=1;ts.push(p.ts);changed=true;}});}
-  var out=pool.filter(function(p){return inSet[p.id];});
-  // atılan fotoğraflara zamanca en yakınlar öncelikli
-  out.forEach(function(p){p._gap=Math.min.apply(null,times.map(function(t){return Math.abs(t-p.ts);}))/1000;});
-  out.sort(function(a,b){return a._gap-b._gap;});out=out.slice(0,BURST_MAX).sort(function(a,b){return a.ts-b.ts;});
-  out.forEach(function(p){var sim=0;ids.forEach(function(id){var v=emSim(id,p.id);if(v!==null&&v>sim)sim=v;});p._pre=p._gap<=60&&sim>=0.75;});
-  return out;
-}
-function offerBurst(ids,jid,s,d){
-  var j=job(jid);if(!j)return;
-  var list=burstCandidates(ids,s,d);if(!list.length)return;
-  var pick={};list.forEach(function(p){if(p._pre)pick[p.id]=1;});
-  function cnt(){return Object.keys(pick).length;}
-  modal('<h3>Aynı dakikalarda '+list.length+' fotoğraf daha var</h3><p class="hint"><b>'+esc(j.loc)+'</b> '+esc(j.title)+' işine ait olanlara dokun. Çok benzeyenler hazır işaretli.</p>'+
-    '<div class="pgrid burstg">'+list.map(function(p){return '<div class="ph'+(pick[p.id]?" sel":"")+'" data-bs="'+p.id+'"><button class="th" type="button" style="'+rotStyle(p.id)+'" data-th="'+p.id+'" aria-label="Seç"></button><span class="tick" aria-hidden="true">✓</span></div>';}).join("")+'</div>'+
-    '<button class="btn primary wide" data-m="ok" id="bs-ok">Seçilenleri ekle ('+cnt()+')</button><button class="btn wide" data-m="">Geç</button>',function(v){
-    if(v!=="ok")return;var sel=Object.keys(pick);if(!sel.length)return;
-    sel.forEach(function(id){patch("p:"+id,{j:jid});delete VIEW.sel[id];});saveNow();render(true);toast(sel.length+" fotoğraf daha → "+j.loc);
-  });
-  var M=document.getElementById("modal");if(!M)return;
-  M.addEventListener("click",function(e){var c=e.target.closest("[data-bs]");if(!c)return;var id=c.getAttribute("data-bs");
-    if(pick[id])delete pick[id];else pick[id]=1;c.classList.toggle("sel",!!pick[id]);var b=document.getElementById("bs-ok");if(b)b.textContent="Seçilenleri ekle ("+cnt()+")";});
-  paintThumbs();
-}
 
 /* ============================ İş kartı ============================ */
 function badge(j,d){
@@ -4949,15 +4982,22 @@ function cardSentence(j,d){
   return '<label class="cardsen">Rapor cümlesi'+(y.rep?' <button class="link" data-a="auto" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">otomatiğe dön</button>':"")+
     '<textarea rows="3" lang="en" data-mic data-c="line" data-f="rep" data-j="'+j.id+'" data-d="'+d+'">'+esc(reportLine(j,d))+'</textarea></label>'+sentenceNotes(j,d);
 }
-// 2.87: cümleye yazılmayan bugünkü işaretler görünür, tek dokunuşla eklenir
+// 2.89: işaretlenen her aşama yazılır. Yazılmayan yalnız önceki günden kalanlardır; tek dokunuşla eklenir
 function sentenceNotes(j,d){
   var y=dayEntry(j.id,d),at='data-j="'+j.id+'" data-d="'+d+'"',o="";
   if((y.rep||"").trim()){if(lineStale(j,d))o='Bu cümleyi elle yazdıktan sonra aşama işaretleri değişti. <button class="link" data-a="auto" data-f="rep" '+at+'>Otomatik cümleye dön</button>';}
-  else if(y.full)o='Bugünkü bütün işaretler yazıldı. <button class="link" data-a="fullrep" data-v="" '+at+'>Kısa yaz</button>';
-  else if(!(y.crep||"").trim()){var m=omittedMarks(j,d);if(m.length)o='Cümlede yok: <span lang="en">'+esc(m.join(", "))+'</span>. <button class="link" data-a="fullrep" data-v="1" '+at+'>Hepsini yaz</button>';}
+  else if(!(y.crep||"").trim()){
+    var m=omittedMarks(j,d),lst='<span lang="en">'+esc(m.join(", "))+'</span>',k=kindAt(j,d),sel=k==="commenced"||k==="ongoing"?pickMarks(viewItem(j,d),d,k,y.full):null;
+    if(y.full==="k")o='Kısa yazıldı'+(m.length?', cümlede yok: '+lst:'')+'. <button class="link" data-a="fullrep" data-v="" '+at+'>Hepsini yaz</button>';
+    else if(y.full===true)o='Önceki günden sürenler de yazıldı. <button class="link" data-a="fullrep" data-v="" '+at+'>Çıkar</button>';
+    else if(m.length)o='Önceki günden sürüyor, cümlede yok: '+lst+'. <button class="link" data-a="fullrep" data-v="1" '+at+'>Ekle</button>';
+    else if(k==="completed"&&d>=ALL_MARKS_FROM&&doneStagesWritten(j,d))o='O gün işaretlediğiniz aşamalar da yazıldı. <button class="link" data-a="fullrep" data-v="k" '+at+'>Yalnız işi yaz</button>';
+    else if(d>=ALL_MARKS_FROM&&sel&&sel.S.length+sel.O.length+sel.D.length>4&&pickMarks(viewItem(j,d),d,k,"k").omit.length)o='Uzun geldiyse <button class="link" data-a="fullrep" data-v="k" '+at+'>kısa yaz</button>';
+  }
   return o?'<p class="hint sennote">'+o+'</p>':"";
 }
-ACT.fullrep=function(el){setDayEntry(el.dataset.j,el.dataset.d,{full:el.dataset.v==="1"});saveNow();render(true);};
+function doneStagesWritten(j,d){var it=viewItem(j,d),a=pickMarks(it,d,"completed",true);return !!(a&&itemMainSentence(it,"completed")&&handDone(j,d,a.D).length);}
+ACT.fullrep=function(el){var v=el.dataset.v;setDayEntry(el.dataset.j,el.dataset.d,{full:v==="1"?true:v});saveNow();render(true);};
 
 /* 2.76: ❗ işaretli işler günün listesinde en üstte; sıra kendi içinde korunur */
 function flagFirst(list){return list.filter(function(j){return flagOf(j.id);}).concat(list.filter(function(j){return !flagOf(j.id);}));}
